@@ -121,6 +121,24 @@ function render() {
     btn.classList.toggle('active', btn.dataset.page === state.page);
   }
   $('dl-dot').hidden = !state.activeDownloads;
+
+  const prompt = state.passwordPrompt;
+  document.body.classList.toggle('pw', !!prompt);
+  if (prompt) {
+    const text = $('pw-text');
+    text.textContent = '';
+    const b = document.createElement('b');
+    b.textContent = prompt.host;
+    text.append(prompt.mode === 'update' ? 'Update the saved password for ' : 'Save password for ', b);
+    if (prompt.username) {
+      const who = document.createElement('span');
+      who.className = 'who';
+      who.textContent = prompt.username;
+      text.append('?', who);
+    } else text.append('?');
+    $('pw-save').textContent = prompt.mode === 'update' ? 'Update' : 'Save';
+    $('pw-never').hidden = prompt.mode === 'update';
+  }
 }
 
 function focusAddress() {
@@ -140,6 +158,9 @@ $('menu').addEventListener('click', () => {
   const r = $('menu').getBoundingClientRect();
   window.yard.openMenu(r.right - 4, r.bottom + 4);
 });
+$('pw-save').addEventListener('click', () => window.yard.passwordPrompt('save'));
+$('pw-never').addEventListener('click', () => window.yard.passwordPrompt('never'));
+$('pw-dismiss').addEventListener('click', () => window.yard.passwordPrompt('dismiss'));
 $('collapse').addEventListener('click', () => {
   window.yard.setSetting('compactSidebar', !state.settings.compactSidebar);
 });

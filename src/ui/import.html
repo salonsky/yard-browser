@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Import</title>
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body>
+  <main>
+    <header><h1>Import from Chrome</h1></header>
+    <p class="sub">Bring your bookmarks, history and passwords over from Chrome, Edge or Brave. Nothing is removed from the other browser.</p>
+
+    <div class="card">
+      <h2 class="step"><span>1</span> Bookmarks and history</h2>
+      <div id="no-browsers" class="row" hidden>
+        <div class="hint">Yard did not find Chrome, Edge or Brave on this computer.</div>
+      </div>
+      <div id="browser-rows">
+        <div class="row">
+          <div><div class="label">Browser</div></div>
+          <select id="browser"></select>
+        </div>
+        <div class="row" id="profile-row">
+          <div><div class="label">Profile</div><div class="hint">If more than one person uses Chrome, pick whose things to bring.</div></div>
+          <select id="profile"></select>
+        </div>
+        <div class="row">
+          <div><div class="label">Bookmarks</div></div>
+          <label class="switch"><input type="checkbox" id="want-bookmarks" checked><span></span></label>
+        </div>
+        <div class="row">
+          <div><div class="label">History</div><div class="hint">If this fails, close the other browser completely and try again.</div></div>
+          <label class="switch"><input type="checkbox" id="want-history" checked><span></span></label>
+        </div>
+        <div class="row">
+          <p class="result" id="browser-result" aria-live="polite"></p>
+          <button class="btn primary" id="go">Import</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="step"><span>2</span> Passwords</h2>
+      <p class="hint">Chrome keeps passwords locked, so they come over in two short steps:</p>
+      <ol class="steps">
+        <li>In Chrome, type <b>chrome://password-manager/settings</b> in the address bar and press Enter.</li>
+        <li>Click <b>Export passwords</b> (Chrome may ask for your Windows PIN), then <b>Download file</b>.</li>
+        <li>Come back here and choose that file.</li>
+      </ol>
+      <div class="row">
+        <p class="result" id="pw-result" aria-live="polite"></p>
+        <button class="btn primary" id="pick">Choose file…</button>
+      </div>
+      <div class="row warn" id="trash-row" hidden>
+        <div><div class="label">Delete the exported file now</div><div class="hint">It holds all your passwords in plain text. Yard has its own locked copy.</div></div>
+        <button class="btn" id="trash">Delete file</button>
+      </div>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="import.js"></script>
+</body>
+</html>

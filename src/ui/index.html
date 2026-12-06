@@ -44,6 +44,15 @@
 
   <div id="bookmarks"></div>
 
+  <div id="pwbar" role="dialog" aria-label="Save password">
+    <svg viewBox="0 0 24 24" class="key"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>
+    <span id="pw-text"></span>
+    <span class="spacer"></span>
+    <button id="pw-save" class="primary">Save</button>
+    <button id="pw-never">Never for this site</button>
+    <button id="pw-dismiss" class="x" title="Not now" aria-label="Not now">&times;</button>
+  </div>
+
   <nav id="sidebar" aria-label="Yard sections">
     <button data-page="home" title="Home">
       <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
@@ -61,6 +70,10 @@
       <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 21h14"/></svg>
       <i id="dl-dot" hidden></i>
       <span>Downloads</span>
+    </button>
+    <button data-page="passwords" title="Passwords">
+      <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>
+      <span>Passwords</span>
     </button>
     <button data-page="extensions" title="Extensions">
       <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>

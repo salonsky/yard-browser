@@ -2,7 +2,9 @@
 
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, Menu, clipboard, nativeTheme, shell,
+  safeStorage, dialog,
 } = require('electron');
+const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -10,11 +12,14 @@ const { Store } = require('./store');
 const { resolveInput, SEARCH_ENGINES } = require('./address');
 const { isBlockedHost } = require('./blocklist');
 const { CITIES } = require('./cities');
+const { Vault } = require('./vault');
+const importer = require('./importer');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
 const TOOLBAR_H = 44;
 const BAR_H = 30; // optional bookmarks bar
+const PROMPT_H = 44; // "Save password?" bar
 const SIDEBAR_W = 64;
 const SIDEBAR_COMPACT_W = 48;
 
@@ -26,6 +31,8 @@ const PAGES = {
   downloads: 'downloads.html',
   extensions: 'extensions.html',
   settings: 'settings.html',
+  passwords: 'passwords.html',
+  import: 'import.html',
 };
 const PAGE_TITLES = {
   home: 'New Tab',
@@ -34,6 +41,8 @@ const PAGE_TITLES = {
   downloads: 'Downloads',
   extensions: 'Extensions',
   settings: 'Settings',
+  passwords: 'Passwords',
+  import: 'Import',
 };
 const NEWTAB_URL = UI_BASE + PAGES.home;
 const MAX_HISTORY = 5000;
@@ -50,6 +59,7 @@ const DEFAULT_SETTINGS = {
   bookmarksBar: false,
   compactSidebar: false,
   defaultZoom: 100,
+  savePasswords: true,
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -66,6 +76,8 @@ let bookmarks = null;
 let history = null;
 let downloads = null;
 let settingsStore = null;
+let vault = null;
+let lastImportFile = '';
 const tabs = [];
 let activeId = null;
 let nextId = 1;
@@ -85,7 +97,8 @@ function validSetting(key, value) {
     case 'city': return CITIES.some((c) => c.id === value);
     case 'weather':
     case 'bookmarksBar':
-    case 'compactSidebar': return typeof value === 'boolean';
+    case 'compactSidebar':
+    case 'savePasswords': return typeof value === 'boolean';
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
   }
@@ -117,7 +130,9 @@ function sidebarWidth() {
 }
 
 function chromeHeight() {
-  return TITLEBAR_H + TOOLBAR_H + (getSettings().bookmarksBar ? BAR_H : 0);
+  const active = activeTab();
+  return TITLEBAR_H + TOOLBAR_H + (getSettings().bookmarksBar ? BAR_H : 0)
+    + (active && active.pwPrompt ? PROMPT_H : 0);
 }
 
 function updateOverlay() {
@@ -179,6 +194,9 @@ function snapshot() {
     page: pageNameOf(rawUrl),
     chromeHeight: chromeHeight(),
     sidebarWidth: sidebarWidth(),
+    passwordPrompt: active && active.pwPrompt
+      ? { host: hostOf(active.pwPrompt.origin), username: active.pwPrompt.username, mode: active.pwPrompt.mode }
+      : null,
     dark: nativeTheme.shouldUseDarkColors,
     settings: getSettings(),
     zoom: Math.round(siteZoom(rawUrl) * 100),
@@ -312,9 +330,11 @@ function wire(tab) {
     if (!tab.favicon || originOf(tab.favicon) !== originOf(url)) tab.favicon = '';
     applyZoom(wc);
     if (isWeb(url)) addHistory(url, wc.getTitle());
+    maybeOfferSave(tab);
     push();
   });
   wc.on('did-navigate-in-page', (_e, _url, isMainFrame) => {
+    if (isMainFrame) maybeOfferSave(tab);
     if (isMainFrame) push();
   });
   // Yard's own pages get the current settings as soon as they load.
@@ -442,7 +462,7 @@ function cycleTab(step) {
 
 // Opens one of Yard's own pages, reusing its tab if it is already open.
 function openPage(name) {
-  if (!PAGES[name]) return;
+  if (!Object.prototype.hasOwnProperty.call(PAGES, name)) return;
   const url = pageUrl(name);
   const existing = tabs.find((t) => stripQuery(t.view.webContents.getURL()) === url);
   if (existing) {
@@ -519,6 +539,147 @@ function zoom(dir) {
   push();
 }
 
+// ------------------------------------------------------------ passwords
+
+// Only secure sites (and the local machine, for testing) get password
+// saving and filling.
+function loginOrigin(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'https:') return u.origin;
+    if (u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)) return u.origin;
+  } catch (_) { /* not a URL */ }
+  return '';
+}
+
+// The tab a website message came from, and the site it really came from
+// (taken from the frame itself, never from the message).
+function webSender(e) {
+  if (!e.senderFrame || e.senderFrame !== e.sender.mainFrame) return null;
+  const tab = tabs.find((t) => !t.view.webContents.isDestroyed() && t.view.webContents === e.sender);
+  const origin = loginOrigin(e.senderFrame.url);
+  return tab && origin ? { tab, origin } : null;
+}
+
+function maybeOfferSave(tab) {
+  const p = tab.pwPending;
+  if (!p) return;
+  tab.pwPending = null;
+  if (Date.now() - p.time > 120000 || !getSettings().savePasswords) return;
+  const mode = vault.status(p.origin, p.username, p.password);
+  if (!mode) return;
+  tab.pwPrompt = { ...p, mode };
+  if (tab === activeTab()) layout();
+}
+
+function answerPrompt(choice) {
+  const tab = activeTab();
+  if (!tab || !tab.pwPrompt) return;
+  const p = tab.pwPrompt;
+  tab.pwPrompt = null;
+  if (choice === 'save') vault.save(p.origin, p.username, p.password);
+  else if (choice === 'never') vault.addNever(p.origin);
+  layout();
+  push();
+}
+
+function setupPasswordIpc() {
+  ipcMain.on('pw:candidate', (e, data) => {
+    const from = webSender(e);
+    if (!from || !data || typeof data !== 'object') return;
+    const username = typeof data.username === 'string' ? data.username.slice(0, 300) : '';
+    const password = typeof data.password === 'string' ? data.password.slice(0, 500) : '';
+    const { tab, origin } = from;
+    if (!password) {
+      // First step of a two-step sign-in: remember who is signing in.
+      if (username) tab.pwUser = { origin, username, time: Date.now() };
+      return;
+    }
+    let user = username;
+    const u = tab.pwUser;
+    if (!user && u && u.origin === origin && Date.now() - u.time < 600000) user = u.username;
+    tab.pwPending = { origin, username: user, password, time: Date.now() };
+  });
+
+  ipcMain.on('pw:gone', (e) => {
+    const from = webSender(e);
+    if (from) { maybeOfferSave(from.tab); push(); }
+  });
+
+  ipcMain.handle('pw:query', (e) => {
+    const from = webSender(e);
+    if (!from || !vault.available) return [];
+    return vault.credentials(from.origin).slice(0, 20);
+  });
+}
+
+// ------------------------------------------------------------------ import
+
+const IMPORT_MAX_CSV = 20 * 1024 * 1024;
+
+async function importFromBrowser(browserId, profileDir, what) {
+  const browser = importer.browserRoots().find((b) => b.id === browserId);
+  if (!browser || !importer.listProfiles(browser.dir).some((p) => p.dir === profileDir)) {
+    return { error: 'That browser profile was not found.' };
+  }
+  const dir = path.join(browser.dir, profileDir);
+  const result = { bookmarks: 0, history: 0, errors: [] };
+
+  if (what && what.bookmarks) {
+    try {
+      const have = new Set(bookmarks.data.map((b) => b.url));
+      for (const bm of importer.readBookmarks(path.join(dir, 'Bookmarks'))) {
+        if (!have.has(bm.url)) { bookmarks.data.push(bm); have.add(bm.url); result.bookmarks += 1; }
+      }
+      bookmarks.save();
+    } catch (err) {
+      result.errors.push(err.code === 'ENOENT' ? 'No bookmarks were found in that profile.' : 'Bookmarks could not be read.');
+    }
+  }
+
+  if (what && what.history) {
+    const tmp = path.join(os.tmpdir(), `yard-history-${process.pid}-${Date.now()}.db`);
+    try {
+      fs.copyFileSync(path.join(dir, 'History'), tmp);
+      const rows = await importer.readHistory(tmp, MAX_HISTORY);
+      const seen = new Set(history.data.map((h) => `${h.url} ${h.time}`));
+      const fresh = rows.filter((r) => !seen.has(`${r.url} ${r.time}`));
+      history.data = history.data.concat(fresh).sort((a, b) => b.time - a.time).slice(0, MAX_HISTORY);
+      history.save();
+      result.history = fresh.length;
+    } catch (err) {
+      result.errors.push(err.code === 'ENOENT'
+        ? 'No history was found in that profile.'
+        : `History could not be read. Close ${browser.name} completely and try again.`);
+    } finally {
+      fs.rm(tmp, { force: true }, () => {});
+    }
+  }
+  push();
+  return result;
+}
+
+async function importPasswordsFile() {
+  if (!vault.available) return { error: 'This computer cannot store passwords securely, so Yard will not save them.' };
+  const pick = await dialog.showOpenDialog(win, {
+    title: 'Choose the passwords file you exported',
+    filters: [{ name: 'Passwords file (CSV)', extensions: ['csv'] }],
+    properties: ['openFile'],
+  });
+  if (pick.canceled || !pick.filePaths[0]) return { canceled: true };
+  const file = pick.filePaths[0];
+  try {
+    if (fs.statSync(file).size > IMPORT_MAX_CSV) return { error: 'That file is too large to be a passwords file.' };
+    const parsed = importer.credentialsFromCsv(fs.readFileSync(file, 'utf8'));
+    if (!parsed.valid) return { error: 'That file does not look like a passwords export. It needs url and password columns.' };
+    const counts = vault.importMany(parsed.items);
+    lastImportFile = file;
+    return { ...counts, skipped: parsed.skipped, file: path.basename(file) };
+  } catch (_) {
+    return { error: 'That file could not be read.' };
+  }
+}
+
 // ------------------------------------------------------------------ IPC
 
 // Only Yard's own pages may send commands, and only from their main frame.
@@ -532,6 +693,28 @@ function handle(channel, fn) {
 function setupIpc() {
   handle('state:get', () => snapshot());
   handle('tab:new', () => { createTab(); });
+  handle('passwords:prompt', (choice) => {
+    if (['save', 'never', 'dismiss'].includes(choice)) answerPrompt(choice);
+  });
+  handle('passwords:list', () => vault.list());
+  handle('passwords:reveal', (id) => (typeof id === 'string' ? vault.reveal(id) : null));
+  handle('passwords:copy', (id) => {
+    const value = typeof id === 'string' ? vault.reveal(id) : null;
+    if (!value) return false;
+    clipboard.writeText(value);
+    // Clear it again after a minute, unless something else was copied since.
+    setTimeout(() => { if (clipboard.readText() === value) clipboard.writeText(''); }, 60000);
+    return true;
+  });
+  handle('passwords:remove', (id) => { if (typeof id === 'string') vault.remove(id); });
+  handle('passwords:never-remove', (origin) => { if (typeof origin === 'string') vault.removeNever(origin); });
+  handle('import:sources', () => importer.findBrowsers());
+  handle('import:browser', (browserId, profileDir, what) => importFromBrowser(String(browserId), String(profileDir), what || {}));
+  handle('import:passwords-file', () => importPasswordsFile());
+  handle('import:trash-file', async () => {
+    if (!lastImportFile) return false;
+    try { await shell.trashItem(lastImportFile); lastImportFile = ''; return true; } catch (_) { return false; }
+  });
   handle('zoom:step', (dir) => { zoom(Math.sign(Number(dir)) || 0); });
   handle('tab:close', (id) => { if (Number.isInteger(id)) closeTab(id); });
   handle('tab:activate', (id) => { if (Number.isInteger(id)) activateTab(id); });
@@ -626,6 +809,8 @@ function mainMenuItems() {
     { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
     { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
+    { label: 'Passwords', click: () => openPage('passwords') },
+    { label: 'Import from Chrome…', click: () => openPage('import') },
     { label: 'Settings', click: () => openPage('settings') },
     { type: 'separator' },
     { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
@@ -806,6 +991,12 @@ app.whenReady().then(() => {
   history = new Store(path.join(dir, 'history.json'), []);
   downloads = new Store(path.join(dir, 'downloads.json'), []);
   settingsStore = new Store(path.join(dir, 'settings.json'), {});
+  vault = new Vault(new Store(path.join(dir, 'passwords.json'), { entries: [], never: [] }), {
+    available: () => safeStorage.isEncryptionAvailable()
+      && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
+    encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
+    decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')),
+  });
   zoomStore = new Store(path.join(dir, 'zoom.json'), {});
 
   nativeTheme.themeSource = getSettings().theme;
@@ -818,6 +1009,7 @@ app.whenReady().then(() => {
   hardenSession();
   setupDownloads();
   setupIpc();
+  setupPasswordIpc();
   createWindow();
   buildMenu();
   createTab(process.argv.find(isWeb) || NEWTAB_URL);
@@ -825,7 +1017,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, vault && vault.store]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

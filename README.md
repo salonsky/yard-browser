@@ -8,6 +8,8 @@ Built on Chromium through Electron, so every website works.
 - Tabs in the title bar, address bar, back / forward / reload, and a left sidebar: Home, History, Bookmarks, Downloads, Extensions (coming soon), Settings
 - Zoom controls in the toolbar (− / % / +), Ctrl+wheel, Ctrl +/−/0; remembered per site, plus a default page size in Settings
 - Small sidebar option (icons only) via the arrow at the bottom of the sidebar or Settings
+- Saves passwords when you sign in and fills them next time; a Passwords page to see, copy or remove them. Passwords are encrypted with the operating system's protection (Windows DPAPI, macOS Keychain) and only offered on secure (https) sites
+- Import from Chrome, Edge or Brave: bookmarks and history in one click, passwords from Chrome's "Export passwords" file
 - Light and dark themes (toggle at the bottom of the sidebar)
 - New-tab page with a Caribbean sunset, clock, weather (Open-Meteo, can be turned off) and business shortcuts
 - Bookmarks (star button or Ctrl+D), optional bookmarks bar, history (Ctrl+H) and downloads (Ctrl+J)

@@ -362,3 +362,33 @@ body.compact #sidebar .theme { width: 34px; }
 body.compact #dl-dot { right: 5px; top: 5px; }
 [data-theme='light'] body.compact #sidebar .theme b,
 body.compact[data-theme='light'] #sidebar .theme b { transform: translateX(10px); }
+
+/* ---- "Save password?" bar, under the toolbar */
+#pwbar {
+  height: 44px;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 16px;
+  background: var(--bar);
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+body.pw #pwbar { display: flex; }
+#pwbar .key { width: 18px; height: 18px; color: var(--accent); flex: none; }
+#pwbar b { font-weight: 600; }
+#pwbar .who { margin-left: 10px; color: var(--muted); }
+#pwbar .spacer { flex: 1; }
+#pwbar button {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12.5px;
+}
+#pwbar button:hover { background: var(--hover); }
+#pwbar button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#pwbar button.primary:hover { filter: brightness(1.08); }
+#pwbar button.x { border: 0; padding: 0 8px; font-size: 18px; color: var(--muted); }
+#pwbar button[hidden] { display: none; }
