@@ -25,7 +25,7 @@ body { display: flex; flex-direction: column; background: var(--bg); border-left
 .chips button:hover { border-color: var(--accent); }
 
 .msg { max-width: 100%; line-height: 1.55; overflow-wrap: anywhere; }
-.msg.user { align-self: flex-end; max-width: 88%; background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
+.msg.user { align-self: flex-end; max-width: 88%; background: var(--accent); color: var(--on-accent); padding: 8px 12px; border-radius: 14px 14px 4px 14px; white-space: pre-wrap; }
 .msg.bot { background: var(--card); border: 1px solid var(--line); padding: 10px 14px; border-radius: 14px 14px 14px 4px; user-select: text; }
 .msg.bot p { margin: 0 0 8px; }
 .msg.bot p:last-child { margin-bottom: 0; }
@@ -47,9 +47,17 @@ body { display: flex; flex-direction: column; background: var(--bg); border-left
 .box { display: flex; align-items: flex-end; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 6px 6px 12px; }
 .box:focus-within { border-color: var(--accent); }
 textarea { flex: 1; resize: none; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; line-height: 1.45; max-height: 160px; padding: 6px 0; }
-.send { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; display: grid; place-items: center; cursor: pointer; flex: none; }
+.send { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; cursor: pointer; flex: none; }
 .send.stop { background: #c2484c; }
 .send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .send:disabled { opacity: 0.5; cursor: default; }
 .fine { margin: 6px 2px 0; color: var(--muted); font-size: 11px; }
 [hidden] { display: none !important; }
+
+/* ---- Yard Signature refinements */
+.title b { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.01em; }
+.msg.user { background: var(--accent-soft); color: var(--text); border: 1px solid var(--accent-ring); }
+.send { background: var(--accent); color: var(--on-accent); }
+.chips button { border-radius: 10px; }
+.chips button { display: flex; align-items: center; gap: 10px; }
+.chips svg { width: 17px; height: 17px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

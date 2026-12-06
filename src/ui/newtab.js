@@ -2,37 +2,27 @@
 
 const $ = (id) => document.getElementById(id);
 
-// Short lines for the quote card, one per day.
-const LINES = [
-  'Dream bigger. Work harder. Make it happen.',
-  'Every great cut starts with a steady hand.',
-  'Small steps every day add up to big wins.',
-  'Serve one customer well, and they bring ten.',
-  'Your craft is your brand. Keep it sharp.',
-  'Start where you are. Use what you have.',
-  'Good business is built one regular at a time.',
-];
-const day = Math.floor(Date.now() / 86400000);
-$('quote').textContent = LINES[day % LINES.length];
-
 // ---- clock
 function tick() {
   const now = new Date();
-  $('c-date').textContent = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-  $('c-time').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('c-date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  const parts = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' }).formatToParts(now);
+  $('c-time').textContent = parts.filter((p) => p.type !== 'dayPeriod').map((p) => p.value).join('').trim();
+  const period = parts.find((p) => p.type === 'dayPeriod');
+  $('c-ampm').textContent = period ? period.value : '';
 }
 tick();
-setInterval(tick, 15000);
+setInterval(tick, 5000);
 
 // ---- weather (Open-Meteo, no account needed)
-function weatherIcon(code, isDay) {
-  if (code === 0) return isDay ? '☀️' : '🌙';
-  if (code <= 2) return isDay ? '🌤️' : '☁️';
-  if (code === 3) return '☁️';
-  if (code <= 48) return '🌫️';
-  if (code <= 67 || (code >= 80 && code <= 82)) return '🌧️';
-  if (code >= 95) return '⛈️';
-  return '⛅';
+function weatherWords(code, isDay) {
+  if (code === 0) return isDay ? 'Clear' : 'Clear night';
+  if (code <= 2) return 'Partly cloudy';
+  if (code === 3) return 'Cloudy';
+  if (code <= 48) return 'Hazy';
+  if (code <= 67 || (code >= 80 && code <= 82)) return 'Rain';
+  if (code >= 95) return 'Thunder';
+  return 'Showers';
 }
 
 async function loadWeather(city) {
@@ -52,10 +42,10 @@ async function loadWeather(city) {
     try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); } catch (_) { /* ignore */ }
   }
 
-  $('w-icon').textContent = weatherIcon(data.weather_code, data.is_day === 1);
-  $('w-temp').textContent = `${Math.round(data.temperature_2m)}°C`;
+  $('w-desc').textContent = weatherWords(data.weather_code, data.is_day === 1);
+  $('w-temp').textContent = `${Math.round(data.temperature_2m)}°`;
   $('w-city').textContent = city.name;
-  $('weather').hidden = false;
+  $('place').hidden = false;
 }
 
 // ---- settings: search engine and weather
@@ -64,13 +54,13 @@ function apply(payload) {
   const { values, options } = payload;
   const engine = options.engines.find((e) => e.id === values.searchEngine) || options.engines[0];
   $('search').action = engine.url;
-  $('q').placeholder = `Search the web with ${engine.name}...`;
+  $('q').placeholder = `Search ${engine.name} or enter a website`;
 
   if (values.weather) {
     const city = options.cities.find((c) => c.id === values.city) || options.cities[0];
-    loadWeather(city).catch(() => { $('weather').hidden = true; });
+    loadWeather(city).catch(() => { $('place').hidden = true; });
   } else {
-    $('weather').hidden = true;
+    $('place').hidden = true;
   }
 }
 
@@ -82,4 +72,11 @@ document.getElementById('ai').addEventListener('click', () => {
   const q = document.getElementById('q');
   window.yard.openAssistant(q.value.trim());
   q.value = '';
+});
+
+// Typing a website goes straight there; anything else is searched.
+document.getElementById('search').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = document.getElementById('q').value.trim();
+  if (q) window.yard.go(q);
 });

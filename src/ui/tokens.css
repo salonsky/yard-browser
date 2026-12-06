@@ -1,0 +1,72 @@
+/* Yard Signature: shared fonts and colours for every Yard screen.
+   Dark = Midnight & Champagne. Light = Pearl & Platinum. */
+@font-face { font-family: 'Inter'; src: url('fonts/Inter.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Manrope'; src: url('fonts/Manrope.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --font-body: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Manrope', 'Inter', 'Segoe UI', system-ui, sans-serif;
+
+  --yard-obsidian: #0B0E16;
+  --yard-indigo: #171D2D;
+  --yard-gold: #D9B77C;
+  --yard-gold-light: #F0D8AC;
+  --yard-bronze: #9C7950;
+  --yard-ivory: #F6F3EB;
+  --yard-titanium: #A4ADBD;
+
+  /* chrome */
+  --bg: #0B0E16;          /* title bar, page backgrounds */
+  --bar: #111622;         /* toolbar, active tab */
+  --side: #0D111B;        /* sidebar */
+  --field: #0B0E16;       /* inputs */
+  --tab: #171D2D;         /* tab hover */
+  --card: #141A27;        /* cards and lists */
+  --elevated: #202738;
+  --hover: #1E2535;
+  --text: #F6F3EB;
+  --muted: #A4ADBD;
+  --faint: #8994A8;
+  --line: rgba(246, 243, 235, 0.07);
+  --line-strong: rgba(246, 243, 235, 0.12);
+  --accent: #D9B77C;
+  --accent-strong: #F0D8AC;
+  --accent-soft: rgba(217, 183, 124, 0.12);
+  --accent-ring: rgba(217, 183, 124, 0.32);
+  --on-accent: #17130B;   /* text on gold */
+  --star: #D9B77C;
+  --danger: #E06C6C;
+  --success: #5FB98E;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --radius: 10px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #E2DED7;
+  --bar: #F4F2EE;
+  --side: #ECE9E3;
+  --field: #FBFAF7;
+  --tab: #D8D3CA;
+  --card: #FBFAF7;
+  --elevated: #FFFFFF;
+  --hover: #E6E1D8;
+  --text: #242936;
+  --muted: #5F6472;
+  --faint: #7A7F8C;
+  --line: rgba(36, 41, 54, 0.09);
+  --line-strong: rgba(36, 41, 54, 0.16);
+  --accent: #806747;
+  --accent-strong: #6A5438;
+  --accent-soft: rgba(128, 103, 71, 0.1);
+  --accent-ring: rgba(128, 103, 71, 0.3);
+  --on-accent: #FFFFFF;
+  --star: #9C7950;
+  --shadow: 0 12px 32px rgba(36, 41, 54, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

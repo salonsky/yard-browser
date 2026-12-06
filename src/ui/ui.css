@@ -1,31 +1,4 @@
-:root {
-  --chrome-h: 82px;
-  --bg: #0b1110;
-  --bar: #121b1a;
-  --side: #0e1514;
-  --field: #0a0f0e;
-  --tab: #172220;
-  --text: #e8f1ee;
-  --muted: #8fa5a0;
-  --hover: #1d2d2a;
-  --line: rgba(255, 255, 255, 0.07);
-  --accent: #2fbf86;
-  --star: #f2c94c;
-}
-
-[data-theme='light'] {
-  --bg: #dfe8e4;
-  --bar: #f4f8f6;
-  --side: #e9f0ed;
-  --field: #e3ebe8;
-  --tab: #cfdbd6;
-  --text: #14201d;
-  --muted: #587068;
-  --hover: #d5e1dc;
-  --line: rgba(0, 0, 0, 0.09);
-  --accent: #14925f;
-  --star: #d29a00;
-}
+:root { --chrome-h: 82px; }
 
 * { box-sizing: border-box; }
 
@@ -35,7 +8,8 @@ html, body {
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  font: 13px "Segoe UI", system-ui, -apple-system, sans-serif;
+  font: 13px var(--font-body);
+  -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
@@ -80,13 +54,7 @@ body.mac #titlebar { padding-left: 84px; }
   width: 24px;
   height: 24px;
   margin: 0 8px 4px 0;
-  border-radius: 7px;
-  background: linear-gradient(135deg, #2fbf86, #137a52);
-  color: #fff;
-  font-weight: 800;
-  font-size: 15px;
-  line-height: 24px;
-  text-align: center;
+  display: block;
 }
 
 body.mac #logo { display: none; }
@@ -226,7 +194,7 @@ body.mac #logo { display: none; }
   user-select: text;
 }
 
-#address:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(47, 191, 134, 0.18); }
+#address:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
 /* ---- Optional bookmarks bar: 30px */
 #bookmarks {
@@ -287,7 +255,7 @@ body.bar #bookmarks { display: flex; }
 }
 
 #sidebar button[data-page]:hover { background: var(--hover); color: var(--text); }
-#sidebar button[data-page].active { color: var(--accent); background: rgba(47, 191, 134, 0.13); }
+#sidebar button[data-page].active { color: var(--accent); background: var(--accent-soft); }
 
 #dl-dot {
   position: absolute;
@@ -336,12 +304,12 @@ body.bar #bookmarks { display: flex; }
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--muted, inherit);
+  color: var(--muted);
   font: 600 13px/1 inherit;
   cursor: pointer;
 }
-#zoom button:hover { background: var(--hover, rgba(127, 127, 127, 0.18)); }
-#zoom.changed #zoom-pct { color: var(--accent, #2fbf8f); }
+#zoom button:hover { background: var(--hover); }
+#zoom.changed #zoom-pct { color: var(--accent); }
 
 #sidebar .collapse {
   margin-top: auto;
@@ -389,7 +357,7 @@ body.pw #pwbar, body.site #sitebar { display: flex; }
   font-size: 12.5px;
 }
 #pwbar button:hover, #sitebar button:hover { background: var(--hover); }
-#pwbar button.primary, #sitebar button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#pwbar button.primary, #sitebar button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 #pwbar button.primary:hover, #sitebar button.primary:hover { filter: brightness(1.08); }
 #pwbar button.x, #sitebar button.x { border: 0; padding: 0 8px; font-size: 18px; color: var(--muted); }
 #pwbar button[hidden], #sitebar button[hidden], #sitebar select[hidden] { display: none; }
@@ -397,3 +365,65 @@ body.pw #pwbar, body.site #sitebar { display: flex; }
 
 #bookmarks button[hidden] { display: none; }
 #bookmarks .more { margin-left: auto; padding: 0 10px; font-size: 14px; color: var(--muted); }
+
+/* =====================================================================
+   Yard Signature refinements: calmer surfaces, thin lines, gold only for
+   the brand mark, the active tab, focus and primary actions.
+   ===================================================================== */
+svg { stroke-width: 1.6; }
+
+#logo { width: 22px; height: 22px; margin: 0 10px 5px 2px; }
+
+.tab {
+  height: 31px;
+  border-radius: 8px 8px 0 0;
+  font-size: 12.5px;
+  letter-spacing: 0.005em;
+  transition: background 0.15s var(--ease), color 0.15s var(--ease);
+}
+.tab.active { background: var(--bar); box-shadow: inset 0 1px 0 var(--line-strong); }
+.tab.active::before { left: 12px; right: 12px; height: 1.5px; background: linear-gradient(90deg, transparent, var(--accent) 18%, var(--accent) 82%, transparent); }
+.tab .dot { border-radius: 50%; width: 8px; height: 8px; margin: 0 4px; }
+.tab.loading .dot { background: var(--accent); animation: yard-pulse 1.1s ease-in-out infinite; }
+@keyframes yard-pulse { 50% { opacity: 0.35; } }
+.tab:not(.active) + .tab:not(.active)::after {
+  content: ''; position: absolute; left: -1px; top: 9px; bottom: 9px; width: 1px; background: var(--line-strong);
+}
+.tab:hover::after, .tab:hover + .tab::after { display: none; }
+
+#toolbar { border-bottom: 1px solid var(--line); gap: 4px; }
+#toolbar > button { width: 32px; height: 32px; border-radius: 8px; transition: background 0.15s var(--ease), color 0.15s var(--ease); }
+
+#address {
+  height: 32px;
+  border-radius: 9px;
+  border-color: var(--line-strong);
+  font-size: 13.5px;
+  letter-spacing: 0.005em;
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+}
+#address::placeholder { color: var(--faint); }
+#field .lens { top: 8px; width: 16px; height: 16px; }
+
+#bookmarks { border-top: 0; border-bottom: 1px solid var(--line); }
+#bookmarks button { color: var(--muted); font-size: 12px; }
+#bookmarks button:hover { color: var(--text); }
+
+#sidebar { gap: 2px; padding-top: 10px; border-right-color: var(--line); }
+#sidebar button[data-page] { color: var(--faint); font-size: 10px; letter-spacing: 0.02em; border-radius: 10px; transition: background 0.15s var(--ease), color 0.15s var(--ease); }
+#sidebar button[data-page] svg { width: 19px; height: 19px; }
+#sidebar button[data-page].active { box-shadow: inset 0 0 0 1px var(--accent-ring); }
+#sidebar .theme { background: var(--card); border-color: var(--line-strong); }
+#sidebar .theme b { background: var(--accent); }
+[data-theme='light'] #sidebar .theme b { background: var(--accent); }
+
+#pwbar, #sitebar { border-top: 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+#pwbar .key, #sitebar .key { color: var(--accent); }
+#pwbar button, #sitebar button { border-color: var(--line-strong); border-radius: 8px; height: 28px; }
+#sitebar select { border-color: var(--line-strong); }
+
+#zoom button { font-weight: 500; color: var(--muted); }
+#zoom.changed #zoom-pct { color: var(--accent); }
+
+:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+#address:focus-visible { outline: none; }

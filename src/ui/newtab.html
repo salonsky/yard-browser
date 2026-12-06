@@ -3,28 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.open-meteo.com">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.open-meteo.com; font-src 'self'">
   <title>New Tab</title>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="newtab.css">
 </head>
 <body>
+  <div class="veil" aria-hidden="true"></div>
   <header class="top">
-    <div id="weather" class="glass" hidden>
-      <span id="w-icon" aria-hidden="true"></span>
-      <div><strong id="w-temp"></strong><small id="w-city"></small></div>
-    </div>
-    <div class="glass" id="clock">
-      <small id="c-date"></small><strong id="c-time"></strong>
-    </div>
+    <p class="crumb"><img src="brand/mark.svg" alt=""> YARD <span>/</span> WORKSPACE</p>
+    <p class="place" id="place" hidden><span id="w-city"></span><i>·</i><span id="w-temp"></span><i>·</i><span id="w-desc"></span></p>
   </header>
 
   <main>
-    <h1><span>Y</span>ard</h1>
-    <p class="tag"><i></i>YOUR BROWSER FOR CARIBBEAN BUSINESS<i></i></p>
+    <p class="date" id="c-date"></p>
+    <h1 class="time"><span id="c-time"></span><small id="c-ampm"></small></h1>
+    <p class="greet">Make today yours.</p>
 
     <form id="search" action="https://search.brave.com/search" method="get" autocomplete="off">
       <svg viewBox="0 0 24 24" class="lens" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-      <input id="q" name="q" type="search" placeholder="Search the web..." autofocus aria-label="Search the web">
+      <input id="q" name="q" type="search" placeholder="Search the web or enter a website" autofocus aria-label="Search the web">
       <button type="button" id="ai" title="Ask the AI assistant (or type ? in the address bar)" aria-label="Ask the AI assistant">
         <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>
       </button>
@@ -32,15 +30,15 @@
 
     <nav class="tiles" aria-label="Shortcuts">
       <a href="https://aismartbooking.com" class="t-ai"><span>A</span>AISmartBooking</a>
-      <a href="https://www.instagram.com" class="t-ig"><span>I</span>Instagram</a>
-      <a href="https://www.facebook.com" class="t-fb"><span>F</span>Facebook</a>
       <a href="https://web.whatsapp.com" class="t-wa"><span>W</span>WhatsApp</a>
-      <a href="https://mail.google.com" class="t-gm"><span>G</span>Gmail</a>
+      <a href="https://www.instagram.com" class="t-ig"><span>I</span>Instagram</a>
+      <a href="https://www.facebook.com" class="t-fb"><span>f</span>Facebook</a>
+      <a href="https://mail.google.com" class="t-gm"><span>M</span>Gmail</a>
       <a href="https://www.youtube.com" class="t-yt"><span>Y</span>YouTube</a>
     </nav>
   </main>
 
-  <aside class="glass quote"><b>&ldquo;</b><p id="quote"></p></aside>
+  <footer class="foot"><p>BROWSE BEYOND.</p></footer>
 
   <script src="newtab.js"></script>
 </body>

@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' http: https: data:">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' http: https: data:; font-src 'self'">
   <title>Yard Browser</title>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="ui.css">
 </head>
 <body>
   <div id="titlebar">
-    <div id="logo" aria-hidden="true">Y</div>
+    <img id="logo" src="brand/mark.svg" alt="" aria-hidden="true">
     <div id="tablist"></div>
     <button id="newtab" title="New tab (Ctrl+T)" aria-label="New tab">+</button>
   </div>

@@ -150,8 +150,8 @@ function updateOverlay() {
   const dark = nativeTheme.shouldUseDarkColors;
   try {
     win.setTitleBarOverlay({
-      color: dark ? '#0b1110' : '#dfe8e4',
-      symbolColor: dark ? '#e8f1ee' : '#14201d',
+      color: dark ? '#0B0E16' : '#E2DED7',
+      symbolColor: dark ? '#F6F3EB' : '#242936',
       height: TITLEBAR_H,
     });
   } catch (_) { /* not supported on this platform */ }
@@ -165,7 +165,7 @@ function broadcastSettings() {
   }
   if (assistant && !assistant.view.webContents.isDestroyed()) {
     assistant.view.webContents.send('settings', payload);
-    assistant.view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0e1514' : '#e9f0ed');
+    assistant.view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0B0E16' : '#F4F2EE');
   }
 }
 
@@ -359,7 +359,7 @@ function wire(tab) {
   wc.on('did-start-navigation', (details) => {
     // Web pages without their own background should be white, not Yard's dark.
     if (details.isMainFrame && !details.isSameDocument) {
-      tab.view.setBackgroundColor(isInternal(details.url) ? '#0b1110' : '#ffffff');
+      tab.view.setBackgroundColor(isInternal(details.url) ? '#0B0E16' : '#ffffff');
     }
   });
   wc.on('did-navigate', (_e, url) => {
@@ -451,7 +451,7 @@ function createTab(url = NEWTAB_URL, activate = true) {
       spellcheck: true,
     },
   });
-  view.setBackgroundColor(isInternal(url) ? '#0b1110' : '#ffffff');
+  view.setBackgroundColor(isInternal(url) ? '#0B0E16' : '#ffffff');
   const tab = { id: nextId++, view, favicon: '' };
   tabs.push(tab);
   wire(tab);
@@ -704,10 +704,14 @@ async function askScreenShare(request, callback) {
   if (!tab || !origin || tab.sharePrompt) { callback({}); return; }
   let sources = [];
   try {
-    sources = await Promise.race([
-      desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }),
+    // Screens and windows are listed separately, so a failure to list
+    // windows never hides the whole-screen option.
+    const list = (types) => Promise.race([
+      desktopCapturer.getSources({ types, thumbnailSize: { width: 0, height: 0 } }).catch(() => []),
       new Promise((resolve) => { setTimeout(() => resolve([]), 8000); }),
     ]);
+    const [screens, windows] = await Promise.all([list(['screen']), list(['window'])]);
+    sources = [...screens, ...windows];
   } catch (_) { /* no capture available */ }
   sources = sources.filter((x) => x.name && !/^Yard Browser$/i.test(x.name));
   if (!sources.length) { callback({}); return; }
@@ -867,7 +871,7 @@ function ensureAssistant() {
       preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true,
     },
   });
-  view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0e1514' : '#e9f0ed');
+  view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0B0E16' : '#F4F2EE');
   assistant = { view, ready: false, queue: [] };
   view.webContents.on('did-finish-load', () => {
     assistant.ready = true;
@@ -1343,15 +1347,15 @@ function createWindow() {
     minHeight: 480,
     title: 'Yard Browser',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
-    backgroundColor: dark ? '#0b1110' : '#dfe8e4',
+    backgroundColor: dark ? '#0B0E16' : '#E2DED7',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: { x: 14, y: 12 } }
       : {
         titleBarOverlay: {
-          color: dark ? '#0b1110' : '#dfe8e4',
-          symbolColor: dark ? '#e8f1ee' : '#14201d',
+          color: dark ? '#0B0E16' : '#E2DED7',
+          symbolColor: dark ? '#F6F3EB' : '#242936',
           height: TITLEBAR_H,
         },
       }),
