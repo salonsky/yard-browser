@@ -27,7 +27,7 @@
     <div id="field">
       <svg viewBox="0 0 24 24" class="lens"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
       <input id="address" type="text" spellcheck="false" autocomplete="off"
-             placeholder="Search or enter address" aria-label="Address bar">
+             placeholder="Search, type an address, or start with ? to ask AI" aria-label="Address bar">
     </div>
     <div id="zoom" hidden>
       <button id="zoom-out" title="Zoom out (Ctrl+-)" aria-label="Zoom out">&minus;</button>
@@ -80,6 +80,10 @@
       <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 21h14"/></svg>
       <i id="dl-dot" hidden></i>
       <span>Downloads</span>
+    </button>
+    <button data-page="assistant" title="AI assistant (Ctrl+Shift+A)">
+      <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>
+      <span>Assistant</span>
     </button>
     <button data-page="passwords" title="Passwords">
       <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>

@@ -116,3 +116,12 @@ select {
 .row.warn .label { color: var(--star, #f2c94c); }
 [hidden] { display: none !important; }
 .row:has(+ .row[hidden]:last-child) { border-bottom: 0; }
+
+.h2.first { margin-top: 6px; }
+.row.col { flex-direction: column; align-items: stretch; gap: 8px; }
+.keyrow { display: flex; gap: 8px; }
+.text { flex: 1; width: 100%; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: inherit; outline: none; resize: vertical; }
+.text:focus { border-color: var(--accent); }
+.row .hint a { color: var(--accent); }
+.hint.ok { color: var(--accent); }
+.hint.bad { color: #e5484d; }

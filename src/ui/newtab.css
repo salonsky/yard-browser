@@ -199,3 +199,6 @@ h1 span {
 .t-wa { --c1: #4ade80; --c2: #16a34a; }
 .t-gm { --c1: #f87171; --c2: #c0332b; }
 .t-yt { --c1: #ff5a5a; --c2: #b91c1c; }
+
+#ai:not(:disabled) { cursor: pointer; color: #7ff0bf; }
+#ai:not(:disabled):hover { background: rgba(47, 191, 134, 0.22); color: #fff; }

@@ -149,7 +149,7 @@ function render() {
   if (document.activeElement !== address) address.value = state.url || '';
 
   for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
-    btn.classList.toggle('active', btn.dataset.page === state.page);
+    btn.classList.toggle('active', btn.dataset.page === 'assistant' ? !!state.assistantOpen : btn.dataset.page === state.page);
   }
   $('dl-dot').hidden = !state.activeDownloads;
 
@@ -244,7 +244,9 @@ $('theme').addEventListener('click', () => {
   window.yard.setSetting('theme', state.dark ? 'light' : 'dark');
 });
 for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
-  btn.addEventListener('click', () => window.yard.openPage(btn.dataset.page));
+  btn.addEventListener('click', () => (btn.dataset.page === 'assistant'
+    ? window.yard.toggleAssistant()
+    : window.yard.openPage(btn.dataset.page)));
 }
 
 address.addEventListener('focus', () => address.select());

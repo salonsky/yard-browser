@@ -2,7 +2,7 @@
 
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, Menu, clipboard, nativeTheme, shell,
-  safeStorage, dialog, desktopCapturer,
+  safeStorage, dialog, desktopCapturer, net,
 } = require('electron');
 const os = require('os');
 const fs = require('fs');
@@ -15,6 +15,7 @@ const { CITIES } = require('./cities');
 const { Vault } = require('./vault');
 const importer = require('./importer');
 const perms = require('./permissions');
+const ai = require('./ai');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
@@ -23,6 +24,7 @@ const BAR_H = 30; // optional bookmarks bar
 const PROMPT_H = 44; // "Save password?" bar and the permission bar
 const SIDEBAR_W = 64;
 const SIDEBAR_COMPACT_W = 48;
+const ASSIST_W = 400; // assistant panel on the right
 
 const UI_BASE = pathToFileURL(path.join(__dirname, 'ui')).href + '/';
 const PAGES = {
@@ -80,6 +82,10 @@ let settingsStore = null;
 let vault = null;
 let sitePerms = null;
 let clientHints = null;
+let aiStore = null;
+let assistant = null; // { view, ready, queue: [] }
+let assistantOpen = false;
+const aiRequests = new Map(); // id -> AbortController
 let lastImportFile = '';
 const tabs = [];
 let activeId = null;
@@ -157,6 +163,10 @@ function broadcastSettings() {
     const wc = tab.view.webContents;
     if (!wc.isDestroyed() && isInternal(wc.getURL())) wc.send('settings', payload);
   }
+  if (assistant && !assistant.view.webContents.isDestroyed()) {
+    assistant.view.webContents.send('settings', payload);
+    assistant.view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0e1514' : '#e9f0ed');
+  }
 }
 
 function applySettings() {
@@ -198,6 +208,7 @@ function snapshot() {
     page: pageNameOf(rawUrl),
     chromeHeight: chromeHeight(),
     sidebarWidth: sidebarWidth(),
+    assistantOpen,
     passwordPrompt: active && active.pwPrompt
       ? { host: hostOf(active.pwPrompt.origin), username: active.pwPrompt.username, mode: active.pwPrompt.mode }
       : null,
@@ -238,7 +249,17 @@ function layout() {
   const full = fullscreenTabId === active.id;
   const x = full ? 0 : sidebarWidth();
   const y = full ? 0 : chromeHeight();
-  active.view.setBounds({ x, y, width: Math.max(0, w - x), height: Math.max(0, h - y) });
+  const panel = !full && assistantOpen && assistant ? Math.min(ASSIST_W, Math.max(0, w - x - 320)) : 0;
+  active.view.setBounds({ x, y, width: Math.max(0, w - x - panel), height: Math.max(0, h - y) });
+  if (assistant) {
+    if (panel) {
+      assistant.view.setBounds({ x: w - panel, y, width: panel, height: Math.max(0, h - y) });
+      // Keep the panel above the tab views.
+      win.contentView.addChildView(assistant.view);
+    } else {
+      try { win.contentView.removeChildView(assistant.view); } catch (_) { /* not attached */ }
+    }
+  }
 }
 
 // -------------------------------------------------------------- history
@@ -713,6 +734,177 @@ function answerShare(sourceId) {
   push();
 }
 
+// ------------------------------------------------------------------- AI
+
+const AI_DEFAULTS = { provider: 'gemini', keys: {}, models: {}, about: '' };
+
+function aiData() {
+  const d = aiStore.data;
+  if (!ai.PROVIDERS[d.provider]) d.provider = AI_DEFAULTS.provider;
+  if (!d.keys || typeof d.keys !== 'object') d.keys = {};
+  if (!d.models || typeof d.models !== 'object') d.models = {};
+  if (typeof d.about !== 'string') d.about = '';
+  return d;
+}
+
+function aiKey(provider) {
+  const enc = aiData().keys[provider];
+  if (!enc) return '';
+  try { return safeStorage.decryptString(Buffer.from(enc, 'base64')); } catch (_) { return ''; }
+}
+
+const aiCanStore = () => safeStorage.isEncryptionAvailable()
+  && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text');
+
+function aiSettingsPayload() {
+  const d = aiData();
+  const providers = Object.entries(ai.PROVIDERS).map(([id, p]) => {
+    const key = aiKey(id);
+    return { id, name: p.name, keyHelp: p.keyHelp, hasKey: !!key, keyEnd: key ? key.slice(-4) : '', model: d.models[id] || '' };
+  });
+  return { provider: d.provider, providers, about: d.about, canStore: aiCanStore() };
+}
+
+function aiReady() {
+  const d = aiData();
+  return !!(aiKey(d.provider) && d.models[d.provider]);
+}
+
+function aiStatus() {
+  const d = aiData();
+  return { ready: aiReady(), provider: ai.PROVIDERS[d.provider].name, model: d.models[d.provider] || '' };
+}
+
+function broadcastAi() {
+  const status = aiStatus();
+  for (const wc of [assistant && assistant.view.webContents, ...tabs.map((t) => t.view.webContents)]) {
+    if (wc && !wc.isDestroyed() && isInternal(wc.getURL())) wc.send('ai:status', status);
+  }
+}
+
+async function aiSaveKey(provider, key) {
+  if (!ai.PROVIDERS[provider]) return { error: 'Unknown AI provider.' };
+  key = String(key || '').trim();
+  if (!key || key.length > 400 || /\s/.test(key)) return { error: 'That does not look like an API key.' };
+  if (!aiCanStore()) return { error: 'This computer cannot lock the key securely, so Yard will not save it.' };
+  try {
+    const { models, preferred } = await ai.listModels(provider, key, net.fetch);
+    if (!models.length) return { error: 'The key works, but no chat models were offered for it.' };
+    const d = aiData();
+    d.keys[provider] = safeStorage.encryptString(key).toString('base64');
+    if (!models.includes(d.models[provider])) d.models[provider] = preferred;
+    d.provider = provider;
+    aiStore.save();
+    broadcastAi();
+    return { ok: true, models, model: d.models[provider] };
+  } catch (err) {
+    return { error: err instanceof ai.AiError ? err.message : 'Could not reach the AI service. Check your internet connection.' };
+  }
+}
+
+// Text of the page in the active tab, read in an isolated world so the
+// page's own scripts cannot interfere. Only used when the person asks.
+async function activePageText() {
+  const tab = activeTab();
+  if (!tab) return null;
+  const wc = tab.view.webContents;
+  if (!isWeb(wc.getURL())) return null;
+  try {
+    const r = await wc.executeJavaScriptInIsolatedWorld(999, [{
+      code: `({ title: document.title, url: location.href,
+        selection: String(window.getSelection() || '').slice(0, 8000),
+        text: (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').slice(0, 30000) })`,
+    }]);
+    return r && typeof r === 'object' ? r : null;
+  } catch (_) { return null; }
+}
+
+function cleanMessages(messages) {
+  if (!Array.isArray(messages)) return null;
+  const out = messages.slice(-40).map((m) => ({
+    role: m && m.role === 'assistant' ? 'assistant' : 'user',
+    content: String((m && m.content) || '').slice(0, 40000),
+  })).filter((m) => m.content);
+  return out.length && out[out.length - 1].role === 'user' ? out : null;
+}
+
+async function aiAsk(sender, id, messages, usePage) {
+  const send = (msg) => { if (!sender.isDestroyed()) sender.send('ai:event', { id, ...msg }); };
+  const d = aiData();
+  const key = aiKey(d.provider);
+  const model = d.models[d.provider];
+  const list = cleanMessages(messages);
+  if (!key || !model) { send({ type: 'error', text: 'Add your AI key in Settings → AI first.' }); return; }
+  if (!list) { send({ type: 'error', text: 'Nothing to ask.' }); return; }
+  if (usePage) {
+    const page = await activePageText();
+    if (!page) { send({ type: 'error', text: 'Open a website in the current tab first, then ask about it.' }); return; }
+    const last = list[list.length - 1];
+    last.content = `${last.content}\n\n--- The page I am looking at ---\nTitle: ${page.title}\nAddress: ${page.url}\n`
+      + `${page.selection ? `Text I selected:\n${page.selection}\n\n` : ''}Page text:\n${page.text}`;
+    send({ type: 'page', text: page.title || page.url });
+  }
+  const controller = new AbortController();
+  aiRequests.set(id, controller);
+  try {
+    await ai.streamChat({
+      provider: d.provider, key, model, system: ai.systemPrompt(d.about), messages: list,
+      onText: (text) => send({ type: 'text', text }), signal: controller.signal, fetchFn: net.fetch,
+    });
+    send({ type: 'done' });
+  } catch (err) {
+    if (controller.signal.aborted) send({ type: 'done', stopped: true });
+    else send({ type: 'error', text: err instanceof ai.AiError ? err.message : 'Could not reach the AI service. Check your internet connection.' });
+  } finally {
+    aiRequests.delete(id);
+  }
+}
+
+function ensureAssistant() {
+  if (assistant) return assistant;
+  const view = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true,
+    },
+  });
+  view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0e1514' : '#e9f0ed');
+  assistant = { view, ready: false, queue: [] };
+  view.webContents.on('did-finish-load', () => {
+    assistant.ready = true;
+    view.webContents.send('settings', settingsPayload());
+    view.webContents.send('ai:status', aiStatus());
+    for (const q of assistant.queue.splice(0)) view.webContents.send('assistant:ask', q);
+  });
+  // Links in the panel open in a tab, never inside the panel.
+  view.webContents.setWindowOpenHandler(({ url }) => { if (isWeb(url)) createTab(url); return { action: 'deny' }; });
+  view.webContents.on('will-navigate', (e, url) => { e.preventDefault(); if (isWeb(url)) createTab(url); });
+  view.webContents.loadFile(path.join(__dirname, 'ui', 'assistant.html'));
+  return assistant;
+}
+
+function openAssistant(question) {
+  const a = ensureAssistant();
+  assistantOpen = true;
+  layout();
+  push();
+  const q = typeof question === 'string' ? question.trim().slice(0, 4000) : '';
+  if (q) {
+    if (a.ready) a.view.webContents.send('assistant:ask', q);
+    else a.queue.push(q);
+  }
+  a.view.webContents.focus();
+}
+
+function toggleAssistant() {
+  if (assistantOpen) {
+    assistantOpen = false;
+    layout();
+    push();
+    const t = activeTab();
+    if (t) t.view.webContents.focus();
+  } else openAssistant('');
+}
+
 // ------------------------------------------------------------------ import
 
 const IMPORT_MAX_CSV = 20 * 1024 * 1024;
@@ -797,6 +989,45 @@ function setupIpc() {
     if (['save', 'never', 'dismiss'].includes(choice)) answerPrompt(choice);
   });
   handle('passwords:list', () => vault.list());
+  handle('ai:settings', () => aiSettingsPayload());
+  handle('ai:status', () => aiStatus());
+  handle('ai:set', (key, value) => {
+    const d = aiData();
+    if (key === 'provider' && ai.PROVIDERS[value]) d.provider = value;
+    else if (key === 'about' && typeof value === 'string') d.about = value.slice(0, 1500);
+    else if (key === 'model' && typeof value === 'string' && /^[\w.:/-]{1,120}$/.test(value)) d.models[d.provider] = value;
+    else return;
+    aiStore.save();
+    broadcastAi();
+  });
+  handle('ai:key', (provider, key) => aiSaveKey(String(provider), key));
+  handle('ai:key-remove', (provider) => {
+    const d = aiData();
+    delete d.keys[provider];
+    aiStore.save();
+    broadcastAi();
+  });
+  handle('ai:models', async () => {
+    const d = aiData();
+    const key = aiKey(d.provider);
+    if (!key) return { error: 'No key saved.' };
+    try { return await ai.listModels(d.provider, key, net.fetch); } catch (err) {
+      return { error: err instanceof ai.AiError ? err.message : 'Could not reach the AI service.' };
+    }
+  });
+  handle('ai:page', async () => {
+    const tab = activeTab();
+    const url = tab ? tab.view.webContents.getURL() : '';
+    return isWeb(url) ? { title: tab.view.webContents.getTitle() || url, url } : null;
+  });
+  ipcMain.handle('ai:ask', (e, id, messages, usePage) => {
+    if (!trusted(e) || typeof id !== 'string' || id.length > 60) return false;
+    aiAsk(e.sender, id, messages, !!usePage);
+    return true;
+  });
+  handle('ai:stop', (id) => { const c = aiRequests.get(id); if (c) c.abort(); });
+  handle('assistant:toggle', () => toggleAssistant());
+  handle('assistant:open', (q) => openAssistant(typeof q === 'string' ? q : ''));
   handle('permission:answer', (choice) => {
     if (['allow', 'block', 'dismiss'].includes(choice)) answerPermission(choice);
   });
@@ -827,6 +1058,8 @@ function setupIpc() {
   handle('page:open', (name) => { if (typeof name === 'string') openPage(name); });
 
   handle('nav:go', (text) => {
+    // "?question" in the address bar asks the assistant instead.
+    if (typeof text === 'string' && /^\?\s*\S/.test(text)) { openAssistant(text.replace(/^\?\s*/, '')); return; }
     const url = resolveInput(text, getSettings().searchEngine);
     const tab = activeTab();
     if (!url || !tab) return;
@@ -946,6 +1179,7 @@ function mainMenuItems() {
     { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
     { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
+    { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
     { label: 'Passwords', click: () => openPage('passwords') },
     { label: 'Import from Chrome…', click: () => openPage('import') },
     { label: 'Settings', click: () => openPage('settings') },
@@ -989,6 +1223,7 @@ function buildMenu() {
         { label: 'Focus Address Bar', accelerator: 'CmdOrCtrl+L', click: () => sendToUi('focus-address') },
         { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => toggleBookmark() },
         { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
+        { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
         { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
         { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
         { type: 'separator' },
@@ -1188,6 +1423,7 @@ app.whenReady().then(() => {
   history = new Store(path.join(dir, 'history.json'), []);
   downloads = new Store(path.join(dir, 'downloads.json'), []);
   settingsStore = new Store(path.join(dir, 'settings.json'), {});
+  aiStore = new Store(path.join(dir, 'ai.json'), { ...AI_DEFAULTS });
   sitePerms = new perms.SitePermissions(new Store(path.join(dir, 'permissions.json'), {}));
   vault = new Vault(new Store(path.join(dir, 'passwords.json'), { entries: [], never: [] }), {
     available: () => safeStorage.isEncryptionAvailable()
@@ -1215,7 +1451,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, vault && vault.store, sitePerms && sitePerms.store]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

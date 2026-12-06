@@ -12,6 +12,32 @@
     <header><h1>Settings</h1></header>
     <p class="sub">Changes are saved as soon as you make them.</p>
 
+    <h2 class="h2 first" id="ai-section">AI assistant</h2>
+    <p class="sub small">Uses your own AI account. Your questions, and a page's text when you ask about a page, go straight to the AI service you pick. Yard never sees them.</p>
+    <div class="card">
+      <div class="row">
+        <div><div class="label">AI service</div><div class="hint">Gemini has a free tier, but Google may use free-tier questions to improve its products. ChatGPT and Claude charge per use and don't train on API questions by default.</div></div>
+        <select id="ai-provider"></select>
+      </div>
+      <div class="row col">
+        <div class="grow2"><div class="label">Your key</div><div class="hint" id="ai-key-status">No key saved.</div></div>
+        <div class="keyrow">
+          <input type="password" id="ai-key" class="text" placeholder="Paste your API key" autocomplete="off" spellcheck="false" aria-label="API key">
+          <button class="btn primary" id="ai-key-save">Save</button>
+          <button class="btn" id="ai-key-remove" hidden>Remove</button>
+        </div>
+        <p class="hint"><a id="ai-key-help" href="#">Get a key</a> · The key is locked with your computer's own protection.</p>
+      </div>
+      <div class="row" id="ai-model-row" hidden>
+        <div><div class="label">Model</div><div class="hint">Faster "flash", "mini" or "haiku" models cost least.</div></div>
+        <select id="ai-model"></select>
+      </div>
+      <div class="row col">
+        <div><div class="label">About my business</div><div class="hint">Helps the assistant write captions and replies that sound like you.</div></div>
+        <textarea id="ai-about" class="text" rows="3" maxlength="1500" placeholder="For example: Haircuts by Stetson, a barbershop in Arima. Cuts, beard trims and hot-towel shaves. Friendly, local, book on AISmartBooking."></textarea>
+      </div>
+    </div>
+
     <div class="card">
       <div class="row">
         <div><div class="label">Theme</div><div class="hint">Light, dark, or follow your computer.</div></div>

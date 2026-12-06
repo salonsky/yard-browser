@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Assistant</title>
+  <link rel="stylesheet" href="pages.css">
+  <link rel="stylesheet" href="assistant.css">
+</head>
+<body>
+  <header class="head">
+    <div class="title">
+      <svg viewBox="0 0 24 24" class="spark" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>
+      <div><b>Assistant</b><span id="model" class="model"></span></div>
+    </div>
+    <div class="head-actions">
+      <button id="new" class="icon" title="New chat" aria-label="New chat">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button id="close" class="icon" title="Close (Ctrl+Shift+A)" aria-label="Close assistant">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section id="setup" class="setup" hidden>
+    <h2>Connect an AI</h2>
+    <p>Yard's assistant uses your own AI account, so you control it and what it costs.</p>
+    <ol>
+      <li>Get a key from Google Gemini (has a free tier), ChatGPT or Claude.</li>
+      <li>Paste it in <b>Settings → AI</b>.</li>
+    </ol>
+    <button id="open-settings" class="btn primary">Open AI settings</button>
+  </section>
+
+  <main id="chat" class="chat" aria-live="polite">
+    <div id="welcome" class="welcome">
+      <p>Ask anything, or try:</p>
+      <div class="chips">
+        <button data-act="summary">📄 Summarise this page</button>
+        <button data-act="caption">📸 Instagram caption</button>
+        <button data-act="reply">💬 Reply to a customer</button>
+        <button data-act="explain">💡 Explain this page simply</button>
+      </div>
+    </div>
+  </main>
+
+  <footer class="compose">
+    <label class="usepage" title="Send the text of the page in your current tab with your question">
+      <input type="checkbox" id="usepage"> <span id="usepage-label">Use the page I'm on</span>
+    </label>
+    <div class="box">
+      <textarea id="input" rows="1" placeholder="Ask the assistant…" aria-label="Message"></textarea>
+      <button id="send" class="send" title="Send (Enter)" aria-label="Send">
+        <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </div>
+    <p class="fine">Answers come from <span id="provider">your AI</span> and can be wrong. Check anything important.</p>
+  </footer>
+
+  <script src="theme.js"></script>
+  <script src="assistant.js"></script>
+</body>
+</html>

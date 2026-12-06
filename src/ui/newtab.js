@@ -76,3 +76,10 @@ function apply(payload) {
 
 window.yard.getSettings().then(apply);
 window.yard.onSettings(apply);
+
+// The sparkle asks the assistant instead of searching the web.
+document.getElementById('ai').addEventListener('click', () => {
+  const q = document.getElementById('q');
+  window.yard.openAssistant(q.value.trim());
+  q.value = '';
+});

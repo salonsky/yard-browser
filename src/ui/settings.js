@@ -96,3 +96,73 @@ $('clear-data').addEventListener('click', async () => {
   btn.textContent = 'Cleared';
   setTimeout(() => { btn.disabled = false; btn.textContent = 'Clear'; }, 2500);
 });
+
+// ------------------------------------------------------------------- AI
+let aiState = null;
+
+function aiCurrent() { return aiState.providers.find((p) => p.id === aiState.provider); }
+
+async function loadModels() {
+  const row = $('ai-model-row');
+  const cur = aiCurrent();
+  if (!cur || !cur.hasKey) { row.hidden = true; return; }
+  const r = await window.yard.getAiModels();
+  const select = $('ai-model');
+  select.textContent = '';
+  const ids = r && r.models ? r.models : (cur.model ? [cur.model] : []);
+  for (const id of ids) {
+    const o = document.createElement('option');
+    o.value = id;
+    o.textContent = id;
+    select.appendChild(o);
+  }
+  select.value = cur.model;
+  row.hidden = ids.length === 0;
+}
+
+function renderAi(state) {
+  aiState = state;
+  const sel = $('ai-provider');
+  if (!sel.options.length) {
+    for (const p of state.providers) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.name;
+      sel.appendChild(o);
+    }
+  }
+  sel.value = state.provider;
+  const cur = aiCurrent();
+  const status = $('ai-key-status');
+  status.className = cur.hasKey ? 'hint ok' : 'hint';
+  status.textContent = cur.hasKey ? `Key saved (ends in ${cur.keyEnd}). Ready to use.` : 'No key saved.';
+  if (!state.canStore) { status.className = 'hint bad'; status.textContent = "This computer can't lock keys securely, so Yard won't save one."; }
+  $('ai-key-remove').hidden = !cur.hasKey;
+  $('ai-key').placeholder = cur.hasKey ? 'Paste a new key to replace it' : 'Paste your API key';
+  $('ai-key-help').href = cur.keyHelp;
+  if (document.activeElement !== $('ai-about')) $('ai-about').value = state.about;
+  loadModels();
+}
+
+async function refreshAi() { renderAi(await window.yard.getAiSettings()); }
+
+$('ai-provider').addEventListener('change', async (e) => { await window.yard.setAi('provider', e.target.value); refreshAi(); });
+$('ai-model').addEventListener('change', (e) => window.yard.setAi('model', e.target.value));
+$('ai-about').addEventListener('change', (e) => window.yard.setAi('about', e.target.value));
+$('ai-key-save').addEventListener('click', async () => {
+  const key = $('ai-key').value.trim();
+  const status = $('ai-key-status');
+  if (!key) { status.className = 'hint bad'; status.textContent = 'Paste your key first.'; return; }
+  $('ai-key-save').disabled = true;
+  status.className = 'hint';
+  status.textContent = 'Checking the key…';
+  const r = await window.yard.saveAiKey(aiState.provider, key);
+  $('ai-key-save').disabled = false;
+  if (r && r.ok) { $('ai-key').value = ''; refreshAi(); } else {
+    status.className = 'hint bad';
+    status.textContent = (r && r.error) || 'The key could not be saved.';
+  }
+});
+$('ai-key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('ai-key-save').click(); });
+$('ai-key-remove').addEventListener('click', async () => { await window.yard.removeAiKey(aiState.provider); refreshAi(); });
+refreshAi();

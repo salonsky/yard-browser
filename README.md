@@ -12,6 +12,7 @@ Built on Chromium through Electron, so every website works.
 - Import from Chrome, Edge or Brave: bookmarks and history in one click, passwords from Chrome's "Export passwords" file
 - Asks before a site uses your camera, microphone, location or notifications, remembers the answer per site (Settings → Site permissions to reset), and only secure sites can ask
 - Screen sharing for video meetings, with a picker for the whole screen or one window
+- AI assistant with your own key (Gemini, ChatGPT or Claude): a side panel (sidebar ✨ or Ctrl+Shift+A) to summarise the page you're on, write Instagram captions and customer replies, or ask anything; also the ✨ in the new-tab search box, or start the address bar with `?`. Keys are encrypted with the operating system's protection and only used in the main process; page text is sent only when you ask about a page
 - Light and dark themes (toggle at the bottom of the sidebar)
 - New-tab page with a Caribbean sunset, clock, weather (Open-Meteo, can be turned off) and business shortcuts
 - Bookmarks (star button or Ctrl+D), optional bookmarks bar, history (Ctrl+H) and downloads (Ctrl+J)
