@@ -57,6 +57,9 @@ function renderTabs() {
     el.appendChild(close);
 
     el.addEventListener('mousedown', (e) => {
+      // Pressing on × must not switch tabs: switching redraws the tab
+      // strip, which would remove the × before the click lands.
+      if (e.target instanceof Element && e.target.closest('.close')) return;
       if (e.button === 1) {
         e.preventDefault();
         window.yard.closeTab(tab.id);
