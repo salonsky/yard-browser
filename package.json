@@ -1,0 +1,61 @@
+{
+  "name": "yard-browser",
+  "productName": "Yard Browser",
+  "version": "0.1.0",
+  "description": "Yard Browser: a fast, secure browser for Caribbean small businesses.",
+  "main": "src/main.js",
+  "author": "Stetson Pollard",
+  "homepage": "https://github.com/salonsky/yard-browser",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.yardbrowser.app",
+    "productName": "Yard Browser",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "salonsky",
+      "repo": "yard-browser",
+      "releaseType": "release"
+    }
+  }
+}

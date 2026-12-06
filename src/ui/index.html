@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src http: https: data:">
+  <title>Yard Browser</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body>
+  <div id="tabstrip">
+    <div id="tablist"></div>
+    <button id="newtab" title="New tab (Ctrl+T)" aria-label="New tab">+</button>
+  </div>
+  <div id="toolbar">
+    <button id="back" title="Back (Alt+Left)" aria-label="Back">&#8249;</button>
+    <button id="forward" title="Forward (Alt+Right)" aria-label="Forward">&#8250;</button>
+    <button id="reload" title="Reload (Ctrl+R)" aria-label="Reload">&#8635;</button>
+    <input id="address" type="text" spellcheck="false" autocomplete="off"
+           placeholder="Search or enter address" aria-label="Address bar">
+    <button id="star" title="Bookmark this page (Ctrl+D)" aria-label="Bookmark this page">&#9734;</button>
+    <button id="history" title="History (Ctrl+H)" aria-label="History">&#9719;</button>
+  </div>
+  <div id="bookmarks"></div>
+  <script src="ui.js"></script>
+</body>
+</html>
