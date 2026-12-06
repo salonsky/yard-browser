@@ -2,7 +2,7 @@
 
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, Menu, clipboard, nativeTheme, shell,
-  safeStorage, dialog,
+  safeStorage, dialog, desktopCapturer,
 } = require('electron');
 const os = require('os');
 const fs = require('fs');
@@ -14,12 +14,13 @@ const { isBlockedHost } = require('./blocklist');
 const { CITIES } = require('./cities');
 const { Vault } = require('./vault');
 const importer = require('./importer');
+const perms = require('./permissions');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
 const TOOLBAR_H = 44;
 const BAR_H = 30; // optional bookmarks bar
-const PROMPT_H = 44; // "Save password?" bar
+const PROMPT_H = 44; // "Save password?" bar and the permission bar
 const SIDEBAR_W = 64;
 const SIDEBAR_COMPACT_W = 48;
 
@@ -77,6 +78,7 @@ let history = null;
 let downloads = null;
 let settingsStore = null;
 let vault = null;
+let sitePerms = null;
 let lastImportFile = '';
 const tabs = [];
 let activeId = null;
@@ -132,7 +134,8 @@ function sidebarWidth() {
 function chromeHeight() {
   const active = activeTab();
   return TITLEBAR_H + TOOLBAR_H + (getSettings().bookmarksBar ? BAR_H : 0)
-    + (active && active.pwPrompt ? PROMPT_H : 0);
+    + (active && active.pwPrompt ? PROMPT_H : 0)
+    + (active && (active.permPrompt || active.sharePrompt) ? PROMPT_H : 0);
 }
 
 function updateOverlay() {
@@ -196,6 +199,12 @@ function snapshot() {
     sidebarWidth: sidebarWidth(),
     passwordPrompt: active && active.pwPrompt
       ? { host: hostOf(active.pwPrompt.origin), username: active.pwPrompt.username, mode: active.pwPrompt.mode }
+      : null,
+    permissionPrompt: active && active.permPrompt
+      ? { host: hostOf(active.permPrompt.origin), kinds: active.permPrompt.kinds, text: perms.describe(active.permPrompt.kinds) }
+      : null,
+    sharePrompt: active && active.sharePrompt
+      ? { host: hostOf(active.sharePrompt.origin), sources: active.sharePrompt.sources.map((x) => ({ id: x.id, name: x.name })) }
       : null,
     dark: nativeTheme.shouldUseDarkColors,
     settings: getSettings(),
@@ -330,6 +339,7 @@ function wire(tab) {
     if (!tab.favicon || originOf(tab.favicon) !== originOf(url)) tab.favicon = '';
     applyZoom(wc);
     if (isWeb(url)) addHistory(url, wc.getTitle());
+    clearSitePrompts(tab);
     maybeOfferSave(tab);
     push();
   });
@@ -441,6 +451,7 @@ function closeTab(id) {
   const index = tabs.findIndex((t) => t.id === id);
   if (index < 0) return;
   const [tab] = tabs.splice(index, 1);
+  clearSitePrompts(tab);
   try { win.contentView.removeChildView(tab.view); } catch (_) { /* not attached */ }
   if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
   if (tabs.length === 0) {
@@ -543,6 +554,8 @@ function zoom(dir) {
 
 // Only secure sites (and the local machine, for testing) get password
 // saving and filling.
+const secureOrigin = (url) => loginOrigin(url);
+
 function loginOrigin(url) {
   try {
     const u = new URL(url);
@@ -611,6 +624,86 @@ function setupPasswordIpc() {
     if (!from || !vault.available) return [];
     return vault.credentials(from.origin).slice(0, 20);
   });
+}
+
+// ---------------------------------------------------------- permissions
+
+const ALWAYS_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
+
+const tabOf = (wc) => tabs.find((t) => !t.view.webContents.isDestroyed() && t.view.webContents === wc) || null;
+
+// A new page in the tab: any question from the old page is answered "no".
+function clearSitePrompts(tab) {
+  if (tab.permPrompt) {
+    for (const cb of tab.permPrompt.callbacks) cb(false);
+    tab.permPrompt = null;
+  }
+  if (tab.sharePrompt) {
+    tab.sharePrompt.callback({});
+    tab.sharePrompt = null;
+  }
+}
+
+function askPermission(tab, origin, kinds, callback) {
+  const p = tab.permPrompt;
+  if (p) {
+    if (p.origin !== origin) { callback(false); return; }
+    for (const k of kinds) if (!p.kinds.includes(k)) p.kinds.push(k);
+    p.callbacks.push(callback);
+  } else {
+    tab.permPrompt = { origin, kinds: [...kinds], callbacks: [callback] };
+  }
+  if (tab === activeTab()) layout();
+  push();
+}
+
+function answerPermission(choice) {
+  const tab = activeTab();
+  if (!tab || !tab.permPrompt) return;
+  const p = tab.permPrompt;
+  tab.permPrompt = null;
+  if (choice === 'allow' || choice === 'block') sitePerms.set(p.origin, p.kinds, choice);
+  for (const cb of p.callbacks) cb(choice === 'allow');
+  layout();
+  push();
+}
+
+async function askScreenShare(request, callback) {
+  const frame = request.frame;
+  const top = frame && frame.top;
+  const tab = top && tabs.find((t) => !t.view.webContents.isDestroyed() && t.view.webContents.mainFrame === top);
+  const origin = tab && secureOrigin(top.url);
+  if (!tab || !origin || tab.sharePrompt) { callback({}); return; }
+  let sources = [];
+  try {
+    sources = await Promise.race([
+      desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }),
+      new Promise((resolve) => { setTimeout(() => resolve([]), 8000); }),
+    ]);
+  } catch (_) { /* no capture available */ }
+  sources = sources.filter((x) => x.name && !/^Yard Browser$/i.test(x.name));
+  if (!sources.length) { callback({}); return; }
+  let n = 0;
+  for (const x of sources) {
+    if (x.id.startsWith('screen:')) { n += 1; x.name = sources.filter((y) => y.id.startsWith('screen:')).length > 1 ? `Entire screen ${n}` : 'Entire screen'; }
+  }
+  tab.sharePrompt = {
+    origin, sources, callback, audio: !!request.audioRequested && process.platform === 'win32',
+  };
+  if (tab === activeTab()) layout();
+  push();
+}
+
+function answerShare(sourceId) {
+  const tab = activeTab();
+  if (!tab || !tab.sharePrompt) return;
+  const p = tab.sharePrompt;
+  tab.sharePrompt = null;
+  const source = typeof sourceId === 'string' && p.sources.find((x) => x.id === sourceId);
+  if (source) p.callback(p.audio ? { video: source, audio: 'loopback' } : { video: source });
+  else p.callback({});
+  layout();
+  push();
 }
 
 // ------------------------------------------------------------------ import
@@ -697,6 +790,12 @@ function setupIpc() {
     if (['save', 'never', 'dismiss'].includes(choice)) answerPrompt(choice);
   });
   handle('passwords:list', () => vault.list());
+  handle('permission:answer', (choice) => {
+    if (['allow', 'block', 'dismiss'].includes(choice)) answerPermission(choice);
+  });
+  handle('share:answer', (sourceId) => answerShare(sourceId));
+  handle('permissions:list', () => sitePerms.list());
+  handle('permissions:reset', (origin) => { if (typeof origin === 'string') sitePerms.reset(origin); });
   handle('passwords:reveal', (id) => (typeof id === 'string' ? vault.reveal(id) : null));
   handle('passwords:copy', (id) => {
     const value = typeof id === 'string' ? vault.reveal(id) : null;
@@ -900,11 +999,31 @@ function hardenSession() {
     .replace(/\s*Yard Browser\/\S+/i, '');
   ses.setUserAgent(ua);
 
-  // Websites get no extra permissions in this version. A permission
-  // prompt (camera, microphone, location, notifications) is planned.
-  const allowed = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
-  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
-  ses.setPermissionCheckHandler((_wc, permission) => allowed.has(permission));
+  const allowed = ALWAYS_ALLOWED;
+  // Camera, microphone, location and notifications: ask once per site and
+  // remember the answer. Only secure sites can ask. Everything else
+  // (USB, serial, MIDI, reading the clipboard ...) stays blocked.
+  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (allowed.has(permission)) { callback(true); return; }
+    const tab = tabOf(wc);
+    const origin = tab && secureOrigin(wc.getURL());
+    // Screen sharing arrives as 'media' with no camera or microphone listed
+    // (or as 'display-capture'); the screen picker bar asks the person.
+    const noDevices = permission === 'media' && !(details && details.mediaTypes && details.mediaTypes.length);
+    if (permission === 'display-capture' || noDevices) { callback(!!origin); return; }
+    const kinds = perms.kindsFor(permission, details);
+    if (!tab || !origin || !kinds) { callback(false); return; }
+    const decision = sitePerms.decide(origin, kinds);
+    if (decision !== 'ask') { callback(decision === 'allow'); return; }
+    askPermission(tab, origin, kinds, callback);
+  });
+  ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
+    if (allowed.has(permission)) return true;
+    const kind = perms.kindForCheck(permission, details);
+    const origin = secureOrigin(requestingOrigin);
+    return !!(kind && origin && sitePerms.get(origin, kind) === 'allow');
+  });
+  ses.setDisplayMediaRequestHandler((request, callback) => { askScreenShare(request, callback); });
 
   // Ad and tracker blocking.
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
@@ -985,12 +1104,15 @@ app.on('second-instance', (_e, argv) => {
   if (url) createTab(url);
 });
 
+if (process.platform === 'win32') app.setAppUserModelId('com.yardbrowser.app');
+
 app.whenReady().then(() => {
   const dir = app.getPath('userData');
   bookmarks = new Store(path.join(dir, 'bookmarks.json'), []);
   history = new Store(path.join(dir, 'history.json'), []);
   downloads = new Store(path.join(dir, 'downloads.json'), []);
   settingsStore = new Store(path.join(dir, 'settings.json'), {});
+  sitePerms = new perms.SitePermissions(new Store(path.join(dir, 'permissions.json'), {}));
   vault = new Vault(new Store(path.join(dir, 'passwords.json'), { entries: [], never: [] }), {
     available: () => safeStorage.isEncryptionAvailable()
       && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
@@ -1017,7 +1139,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, vault && vault.store]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, vault && vault.store, sitePerms && sitePerms.store]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

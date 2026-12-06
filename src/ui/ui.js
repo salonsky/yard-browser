@@ -122,6 +122,8 @@ function render() {
   }
   $('dl-dot').hidden = !state.activeDownloads;
 
+  renderSiteBar();
+
   const prompt = state.passwordPrompt;
   document.body.classList.toggle('pw', !!prompt);
   if (prompt) {
@@ -138,6 +140,40 @@ function render() {
     } else text.append('?');
     $('pw-save').textContent = prompt.mode === 'update' ? 'Update' : 'Save';
     $('pw-never').hidden = prompt.mode === 'update';
+  }
+}
+
+function renderSiteBar() {
+  const share = state.sharePrompt;
+  const perm = state.permissionPrompt;
+  document.body.classList.toggle('site', !!(share || perm));
+  const text = $('site-text');
+  const select = $('share-source');
+  text.textContent = '';
+  const b = document.createElement('b');
+  if (share) {
+    b.textContent = share.host;
+    text.append(b, ' wants to share your screen. Choose what to show:');
+    const before = select.value;
+    select.textContent = '';
+    for (const src of share.sources) {
+      const o = document.createElement('option');
+      o.value = src.id;
+      o.textContent = src.name;
+      select.appendChild(o);
+    }
+    if (share.sources.some((x) => x.id === before)) select.value = before;
+    select.hidden = false;
+    $('site-allow').textContent = 'Share';
+    $('site-block').textContent = 'Cancel';
+    $('site-dismiss').hidden = true;
+  } else if (perm) {
+    b.textContent = perm.host;
+    text.append(b, ` wants to use your ${perm.text}.`);
+    select.hidden = true;
+    $('site-allow').textContent = 'Allow';
+    $('site-block').textContent = 'Block';
+    $('site-dismiss').hidden = false;
   }
 }
 
@@ -158,6 +194,15 @@ $('menu').addEventListener('click', () => {
   const r = $('menu').getBoundingClientRect();
   window.yard.openMenu(r.right - 4, r.bottom + 4);
 });
+$('site-allow').addEventListener('click', () => {
+  if (state.sharePrompt) window.yard.answerShare($('share-source').value);
+  else window.yard.answerPermission('allow');
+});
+$('site-block').addEventListener('click', () => {
+  if (state.sharePrompt) window.yard.answerShare(null);
+  else window.yard.answerPermission('block');
+});
+$('site-dismiss').addEventListener('click', () => window.yard.answerPermission('dismiss'));
 $('pw-save').addEventListener('click', () => window.yard.passwordPrompt('save'));
 $('pw-never').addEventListener('click', () => window.yard.passwordPrompt('never'));
 $('pw-dismiss').addEventListener('click', () => window.yard.passwordPrompt('dismiss'));

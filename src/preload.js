@@ -52,6 +52,10 @@ if (location.protocol === 'file:') {
     removePassword: (id) => call('passwords:remove', id),
     removeNever: (origin) => call('passwords:never-remove', origin),
     passwordPrompt: (choice) => call('passwords:prompt', choice),
+    answerPermission: (choice) => call('permission:answer', choice),
+    answerShare: (sourceId) => call('share:answer', sourceId),
+    getSitePermissions: () => call('permissions:list'),
+    resetSitePermissions: (origin) => call('permissions:reset', origin),
 
     getImportSources: () => call('import:sources'),
     importBrowser: (browser, profile, what) => call('import:browser', browser, profile, what),

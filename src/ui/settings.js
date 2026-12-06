@@ -46,3 +46,37 @@ for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords'])
 
 window.yard.getSettings().then(render);
 window.yard.onSettings(render);
+
+const KIND_NAMES = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications' };
+
+async function renderPerms() {
+  const sites = (await window.yard.getSitePermissions()) || [];
+  const list = $('perm-list');
+  list.textContent = '';
+  $('perm-empty').hidden = sites.length > 0;
+  list.hidden = sites.length === 0;
+  for (const site of sites) {
+    const li = document.createElement('li');
+    const box = document.createElement('div');
+    box.className = 'grow';
+    const name = document.createElement('span');
+    name.className = 'name';
+    try { name.textContent = new URL(site.origin).host; } catch (_) { name.textContent = site.origin; }
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = site.perms.map((p) => `${KIND_NAMES[p.kind]}: ${p.value === 'allow' ? 'allowed' : 'blocked'}`).join(' · ');
+    box.append(name, meta);
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const reset = document.createElement('button');
+    reset.className = 'btn';
+    reset.textContent = 'Reset';
+    reset.title = 'The site will ask again next time';
+    reset.addEventListener('click', async () => { await window.yard.resetSitePermissions(site.origin); renderPerms(); });
+    actions.appendChild(reset);
+    li.append(box, actions);
+    list.appendChild(li);
+  }
+}
+renderPerms();
+window.addEventListener('focus', renderPerms);
