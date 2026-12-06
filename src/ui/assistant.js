@@ -240,3 +240,7 @@ window.yard.onAiStatus(applyStatus);
 window.yard.onAssistantAsk((q) => { input.value = ''; ask(q, false); });
 setBusy(false);
 input.focus();
+
+function applyScale(p) { if (p && p.values) document.documentElement.style.zoom = String((p.values.uiScale || 100) / 100); }
+window.yard.getSettings().then(applyScale);
+window.yard.onSettings(applyScale);

@@ -28,6 +28,7 @@ function render(payload) {
   $('compactSidebar').checked = values.compactSidebar;
   $('savePasswords').checked = values.savePasswords;
   $('defaultZoom').value = String(values.defaultZoom);
+  $('uiScale').value = String(values.uiScale);
   $('weather').checked = values.weather;
   $('city').value = values.city;
   $('city').disabled = !values.weather;
@@ -37,6 +38,7 @@ function render(payload) {
 for (const id of ['theme', 'searchEngine', 'city']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.value));
 }
+$('uiScale').addEventListener('change', (e) => window.yard.setSetting('uiScale', Number(e.target.value)));
 $('defaultZoom').addEventListener('change', (e) => window.yard.setSetting('defaultZoom', Number(e.target.value)));
 $('open-passwords').addEventListener('click', () => window.yard.openPage('passwords'));
 $('open-import').addEventListener('click', () => window.yard.openPage('import'));

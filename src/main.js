@@ -63,6 +63,7 @@ const DEFAULT_SETTINGS = {
   compactSidebar: false,
   defaultZoom: 100,
   savePasswords: true,
+  uiScale: 100,
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -108,6 +109,7 @@ function validSetting(key, value) {
     case 'bookmarksBar':
     case 'compactSidebar':
     case 'savePasswords': return typeof value === 'boolean';
+    case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
   }
@@ -129,20 +131,32 @@ function settingsPayload() {
     options: {
       engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.name, url: e.url })),
       cities: CITIES,
-      zooms: ZOOM_STEPS.filter((z) => z >= 0.5 && z <= 2).map((z) => Math.round(z * 100)),
+      zooms: ZOOM_STEPS.filter((z) => z <= 2).map((z) => Math.round(z * 100)),
     },
   };
 }
 
-function sidebarWidth() {
+// Yard's own controls can be drawn smaller or larger ("Yard size").
+// The chrome page is zoomed with CSS; the native sizes below follow it.
+const uiScale = () => getSettings().uiScale / 100;
+
+function sidebarWidthCss() {
   return getSettings().compactSidebar ? SIDEBAR_COMPACT_W : SIDEBAR_W;
 }
 
-function chromeHeight() {
+function sidebarWidth() {
+  return Math.round(sidebarWidthCss() * uiScale());
+}
+
+function chromeHeightCss() {
   const active = activeTab();
   return TITLEBAR_H + TOOLBAR_H + (getSettings().bookmarksBar ? BAR_H : 0)
     + (active && active.pwPrompt ? PROMPT_H : 0)
     + (active && (active.permPrompt || active.sharePrompt) ? PROMPT_H : 0);
+}
+
+function chromeHeight() {
+  return Math.round(chromeHeightCss() * uiScale());
 }
 
 function updateOverlay() {
@@ -152,7 +166,7 @@ function updateOverlay() {
     win.setTitleBarOverlay({
       color: dark ? '#0B0E16' : '#E2DED7',
       symbolColor: dark ? '#F6F3EB' : '#242936',
-      height: TITLEBAR_H,
+      height: Math.round(TITLEBAR_H * uiScale()),
     });
   } catch (_) { /* not supported on this platform */ }
 }
@@ -206,8 +220,8 @@ function snapshot() {
     activeId,
     url,
     page: pageNameOf(rawUrl),
-    chromeHeight: chromeHeight(),
-    sidebarWidth: sidebarWidth(),
+    chromeHeight: chromeHeightCss(),
+    sidebarWidth: sidebarWidthCss(),
     assistantOpen,
     passwordPrompt: active && active.pwPrompt
       ? { host: hostOf(active.pwPrompt.origin), username: active.pwPrompt.username, mode: active.pwPrompt.mode }
@@ -249,7 +263,7 @@ function layout() {
   const full = fullscreenTabId === active.id;
   const x = full ? 0 : sidebarWidth();
   const y = full ? 0 : chromeHeight();
-  const panel = !full && assistantOpen && assistant ? Math.min(ASSIST_W, Math.max(0, w - x - 320)) : 0;
+  const panel = !full && assistantOpen && assistant ? Math.min(Math.round(ASSIST_W * uiScale()), Math.max(0, w - x - 320)) : 0;
   active.view.setBounds({ x, y, width: Math.max(0, w - x - panel), height: Math.max(0, h - y) });
   if (assistant) {
     if (panel) {
@@ -529,7 +543,7 @@ function toggleBookmark() {
   push();
 }
 
-const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 let zoomStore = null;
 
 function originOf(url) {
@@ -1356,7 +1370,7 @@ function createWindow() {
         titleBarOverlay: {
           color: dark ? '#0B0E16' : '#E2DED7',
           symbolColor: dark ? '#F6F3EB' : '#242936',
-          height: TITLEBAR_H,
+          height: Math.round(TITLEBAR_H * uiScale()),
         },
       }),
     webPreferences: {

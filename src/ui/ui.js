@@ -126,6 +126,7 @@ function render() {
     ? (state.dark ? 'dark' : 'light')
     : (state.settings.theme || 'dark');
   document.documentElement.dataset.theme = theme;
+  document.documentElement.style.zoom = String((state.settings.uiScale || 100) / 100);
   document.documentElement.style.setProperty('--chrome-h', `${state.chromeHeight || 82}px`);
   document.body.classList.toggle('bar', !!state.settings.bookmarksBar);
   document.documentElement.style.setProperty('--side-w', `${state.sidebarWidth || 64}px`);
