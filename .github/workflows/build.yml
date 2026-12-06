@@ -1,16 +1,44 @@
 name: Build installers
 
+# Every push to main builds Windows and Mac installers.
+# When the version in package.json has not been released yet, the installers
+# are also published to GitHub Releases (this is what the auto-updater reads).
+# To release a new version: bump "version" in package.json and push.
+
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.release.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the release if this version is new
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists, building without publishing."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            gh release create "v$VERSION" --target "$GITHUB_SHA" \
+              --title "Yard Browser $VERSION" \
+              --notes "Early test build. The app is not code-signed yet, so Windows may show 'Windows protected your PC': choose More info, then Run anyway."
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -28,15 +56,19 @@ jobs:
 
       - run: npm test
 
-      # Every push builds the installers so problems show up early.
-      - name: Build (no publish)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: npx electron-builder --publish never
+      - name: Build installer
+        shell: bash
+        run: |
+          if [ "${{ needs.prepare.outputs.publish }}" = "true" ]; then
+            npx electron-builder --publish always
+          else
+            npx electron-builder --publish never
+          fi
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Upload installer as artifact
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
         with:
           name: yard-browser-${{ matrix.os }}
@@ -44,11 +76,3 @@ jobs:
             dist/*.exe
             dist/*.dmg
           if-no-files-found: error
-
-      # A tag like v0.1.0 builds the installers and publishes them to GitHub Releases.
-      - name: Build and publish release
-        if: ${{ startsWith(github.ref, 'refs/tags/v') }}
-        run: npx electron-builder --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'

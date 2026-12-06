@@ -28,7 +28,7 @@ npm start
 ## Build installers
 
 Every push to `main` builds Windows and Mac installers (see Actions, Artifacts).
-Pushing a tag such as `v0.1.1` builds them and publishes them to GitHub Releases.
+Bumping `version` in `package.json` and pushing also publishes them to GitHub Releases.
 To build locally: `npm run dist`.
 
 ## Tests
