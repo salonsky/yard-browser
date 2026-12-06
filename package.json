@@ -1,7 +1,7 @@
 {
   "name": "yard-browser",
   "productName": "Yard Browser",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Yard Browser: a fast, secure browser for Caribbean small businesses.",
   "main": "src/main.js",
   "author": "Stetson Pollard",
@@ -38,7 +38,8 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "perMachine": false
+      "perMachine": false,
+      "artifactName": "Yard-Browser-Setup.${ext}"
     },
     "mac": {
       "target": [
@@ -57,6 +58,9 @@
       "owner": "salonsky",
       "repo": "yard-browser",
       "releaseType": "release"
+    },
+    "dmg": {
+      "artifactName": "Yard-Browser-Mac-${arch}.${ext}"
     }
   }
 }
