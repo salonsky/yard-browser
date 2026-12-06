@@ -30,6 +30,9 @@ if (location.protocol === 'file:') {
     openMenu: (x, y) => call('menu:open', x, y),
 
     toggleBookmark: () => call('bookmark:toggle'),
+    moreBookmarks: (start, x, y) => call('bookmarks:more', start, x, y),
+    bookmarkMenu: (index, x, y) => call('bookmark:context', index, x, y),
+    clearBrowsingData: () => call('data:clear'),
     removeBookmark: (url) => call('bookmark:remove', url),
     getBookmarks: () => call('bookmarks:get'),
 

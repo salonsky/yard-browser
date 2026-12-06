@@ -79,6 +79,7 @@ let downloads = null;
 let settingsStore = null;
 let vault = null;
 let sitePerms = null;
+let clientHints = null;
 let lastImportFile = '';
 const tabs = [];
 let activeId = null;
@@ -334,6 +335,12 @@ function wire(tab) {
     push();
   });
   wc.on('zoom-changed', (_e, direction) => { if (tab === activeTab()) zoom(direction === 'in' ? 1 : -1); });
+  wc.on('did-start-navigation', (details) => {
+    // Web pages without their own background should be white, not Yard's dark.
+    if (details.isMainFrame && !details.isSameDocument) {
+      tab.view.setBackgroundColor(isInternal(details.url) ? '#0b1110' : '#ffffff');
+    }
+  });
   wc.on('did-navigate', (_e, url) => {
     // Keep the icon while moving around the same site; clear it for a new site.
     if (!tab.favicon || originOf(tab.favicon) !== originOf(url)) tab.favicon = '';
@@ -844,6 +851,37 @@ function setupIpc() {
   });
 
   handle('bookmark:toggle', () => toggleBookmark());
+  handle('bookmarks:more', (start, x, y) => {
+    if (!Number.isInteger(start) || typeof x !== 'number' || typeof y !== 'number') return;
+    const items = bookmarks.data.slice(Math.max(0, start)).filter((b) => isWeb(b.url)).slice(0, 400);
+    if (!items.length) return;
+    Menu.buildFromTemplate(items.map((b) => ({
+      label: (b.title || b.url).slice(0, 70).replace(/&/g, '&&'),
+      click: () => { const t = activeTab(); if (t) t.view.webContents.loadURL(b.url).catch(() => {}); },
+    }))).popup({ window: win, x: Math.round(x), y: Math.round(y) });
+  });
+  handle('bookmark:context', (index, x, y) => {
+    const b = Number.isInteger(index) && bookmarks.data[index];
+    if (!b || !isWeb(b.url) || typeof x !== 'number' || typeof y !== 'number') return;
+    Menu.buildFromTemplate([
+      { label: 'Open in new tab', click: () => createTab(b.url) },
+      { type: 'separator' },
+      {
+        label: 'Remove bookmark',
+        click: () => {
+          bookmarks.data = bookmarks.data.filter((x2) => x2.url !== b.url);
+          bookmarks.save();
+          push();
+        },
+      },
+    ]).popup({ window: win, x: Math.round(x), y: Math.round(y) });
+  });
+  handle('data:clear', async () => {
+    const ses = session.defaultSession;
+    await ses.clearCache();
+    await ses.clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'] });
+    return true;
+  });
   handle('bookmark:remove', (url) => {
     const index = bookmarks.data.findIndex((b) => b.url === url);
     if (index >= 0) {
@@ -992,12 +1030,9 @@ function buildMenu() {
 function hardenSession() {
   const ses = session.defaultSession;
 
-  // Present as a normal Chromium browser rather than "Electron".
-  const ua = ses.getUserAgent()
-    .replace(/\s*Electron\/\S+/i, '')
-    .replace(/\s*yard-browser\/\S+/i, '')
-    .replace(/\s*Yard Browser\/\S+/i, '');
-  ses.setUserAgent(ua);
+  // The user agent is set app-wide in cleanUserAgent(), not per session:
+  // a per-session override makes Chromium stop sending client hints
+  // (sec-ch-ua ...), and bank firewalls then treat the browser as a bot.
 
   const allowed = ALWAYS_ALLOWED;
   // Camera, microphone, location and notifications: ask once per site and
@@ -1024,6 +1059,20 @@ function hardenSession() {
     return !!(kind && origin && sitePerms.get(origin, kind) === 'allow');
   });
   ses.setDisplayMediaRequestHandler((request, callback) => { askScreenShare(request, callback); });
+
+  // Chromium client hints. Chrome sends these on every secure request;
+  // Electron does not, and some bank firewalls then reject the browser as
+  // a bot. The values are the true ones (brand "Chromium"), read from the
+  // engine itself once the window has loaded.
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, callback) => {
+    const headers = details.requestHeaders;
+    if (clientHints && !Object.keys(headers).some((k) => k.toLowerCase() === 'sec-ch-ua')) {
+      headers['sec-ch-ua'] = clientHints.ua;
+      headers['sec-ch-ua-mobile'] = '?0';
+      headers['sec-ch-ua-platform'] = clientHints.platform;
+    }
+    callback({ requestHeaders: headers });
+  });
 
   // Ad and tracker blocking.
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
@@ -1080,6 +1129,21 @@ function createWindow() {
   });
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.webContents.once('did-finish-load', async () => {
+    try {
+      const d = await win.webContents.executeJavaScript(
+        'navigator.userAgentData ? JSON.stringify({ b: navigator.userAgentData.brands, p: navigator.userAgentData.platform }) : ""',
+      );
+      if (d) {
+        const { b, p } = JSON.parse(d);
+        const clean = (v) => String(v).replace(/["\\\r\n]/g, '');
+        clientHints = {
+          ua: b.map((x) => `"${clean(x.brand)}";v="${clean(x.version)}"`).join(', '),
+          platform: `"${clean(p)}"`,
+        };
+      }
+    } catch (_) { /* no client hints then */ }
+  });
   win.on('resize', layout);
   win.on('enter-full-screen', layout);
   win.on('leave-full-screen', layout);
@@ -1105,6 +1169,18 @@ app.on('second-instance', (_e, argv) => {
 });
 
 if (process.platform === 'win32') app.setAppUserModelId('com.yardbrowser.app');
+
+// Look like the Chromium browser Yard is: same format as Chrome's own
+// reduced user agent ("Chrome/142.0.0.0"), without Electron or app tokens.
+function cleanUserAgent() {
+  const major = String(process.versions.chrome || '').split('.')[0] || '142';
+  const platform = {
+    win32: 'Windows NT 10.0; Win64; x64',
+    darwin: 'Macintosh; Intel Mac OS X 10_15_7',
+  }[process.platform] || 'X11; Linux x86_64';
+  app.userAgentFallback = `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+cleanUserAgent();
 
 app.whenReady().then(() => {
   const dir = app.getPath('userData');

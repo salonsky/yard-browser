@@ -80,3 +80,19 @@ async function renderPerms() {
 }
 renderPerms();
 window.addEventListener('focus', renderPerms);
+
+$('clear-data').addEventListener('click', async () => {
+  const btn = $('clear-data');
+  if (!btn.dataset.armed) {
+    btn.dataset.armed = '1';
+    btn.textContent = 'Sure? Click again';
+    setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'Clear'; }, 4000);
+    return;
+  }
+  delete btn.dataset.armed;
+  btn.disabled = true;
+  btn.textContent = 'Clearing…';
+  await window.yard.clearBrowsingData();
+  btn.textContent = 'Cleared';
+  setTimeout(() => { btn.disabled = false; btn.textContent = 'Clear'; }, 2500);
+});

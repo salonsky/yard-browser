@@ -77,18 +77,46 @@ function renderBookmarks() {
     bookmarksBar.appendChild(hint);
     return;
   }
-  for (const bm of state.bookmarks) {
+  state.bookmarks.forEach((bm, index) => {
+    if (!/^https?:\/\//i.test(bm.url)) return;
     const btn = document.createElement('button');
+    btn.className = 'bm';
     btn.textContent = bm.title || bm.url;
-    btn.title = bm.url;
+    btn.title = `${bm.title || ''}\n${bm.url}`.trim();
+    btn.dataset.index = String(index);
     btn.addEventListener('click', () => window.yard.go(bm.url));
     btn.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      window.yard.removeBookmark(bm.url);
+      window.yard.bookmarkMenu(index, e.clientX, e.clientY);
     });
     bookmarksBar.appendChild(btn);
-  }
+  });
+  const more = document.createElement('button');
+  more.className = 'more';
+  more.textContent = '»';
+  more.title = 'More bookmarks';
+  bookmarksBar.appendChild(more);
+  fitBookmarks();
 }
+
+// Bookmarks that don't fit go into the » menu at the end of the bar.
+function fitBookmarks() {
+  const more = bookmarksBar.querySelector('.more');
+  if (!more) return;
+  const buttons = Array.from(bookmarksBar.querySelectorAll('.bm'));
+  buttons.forEach((b) => { b.hidden = false; });
+  more.hidden = true;
+  const limit = bookmarksBar.clientWidth - 40;
+  const first = buttons.findIndex((b) => b.offsetLeft + b.offsetWidth > limit);
+  if (first < 0) return;
+  buttons.slice(first).forEach((b) => { b.hidden = true; });
+  more.hidden = false;
+  more.onclick = () => {
+    const r = more.getBoundingClientRect();
+    window.yard.moreBookmarks(Number(buttons[first].dataset.index), r.left, r.bottom + 2);
+  };
+}
+window.addEventListener('resize', fitBookmarks);
 
 function render() {
   const theme = state.settings.theme === 'system'
