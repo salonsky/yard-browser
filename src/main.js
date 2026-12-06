@@ -16,6 +16,7 @@ const TITLEBAR_H = 38;
 const TOOLBAR_H = 44;
 const BAR_H = 30; // optional bookmarks bar
 const SIDEBAR_W = 64;
+const SIDEBAR_COMPACT_W = 48;
 
 const UI_BASE = pathToFileURL(path.join(__dirname, 'ui')).href + '/';
 const PAGES = {
@@ -47,6 +48,8 @@ const DEFAULT_SETTINGS = {
   weather: true,
   city: 'port-of-spain',
   bookmarksBar: false,
+  compactSidebar: false,
+  defaultZoom: 100,
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -81,7 +84,9 @@ function validSetting(key, value) {
     case 'searchEngine': return Object.prototype.hasOwnProperty.call(SEARCH_ENGINES, value);
     case 'city': return CITIES.some((c) => c.id === value);
     case 'weather':
-    case 'bookmarksBar': return typeof value === 'boolean';
+    case 'bookmarksBar':
+    case 'compactSidebar': return typeof value === 'boolean';
+    case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
   }
 }
@@ -102,8 +107,13 @@ function settingsPayload() {
     options: {
       engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.name, url: e.url })),
       cities: CITIES,
+      zooms: ZOOM_STEPS.filter((z) => z >= 0.5 && z <= 2).map((z) => Math.round(z * 100)),
     },
   };
+}
+
+function sidebarWidth() {
+  return getSettings().compactSidebar ? SIDEBAR_COMPACT_W : SIDEBAR_W;
 }
 
 function chromeHeight() {
@@ -132,6 +142,7 @@ function broadcastSettings() {
 
 function applySettings() {
   nativeTheme.themeSource = getSettings().theme;
+  for (const tab of tabs) applyZoom(tab.view.webContents);
   updateOverlay();
   layout();
   push();
@@ -167,9 +178,10 @@ function snapshot() {
     url,
     page: pageNameOf(rawUrl),
     chromeHeight: chromeHeight(),
+    sidebarWidth: sidebarWidth(),
     dark: nativeTheme.shouldUseDarkColors,
     settings: getSettings(),
-    zoom: Math.round(((zoomStore && url && zoomStore.data[hostOf(rawUrl)]) || 1) * 100),
+    zoom: Math.round(siteZoom(rawUrl) * 100),
     activeDownloads: downloads.data.filter((d) => d.state === 'progressing').length,
     canGoBack: wc ? wc.navigationHistory.canGoBack() : false,
     canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
@@ -180,6 +192,7 @@ function snapshot() {
       title: tabTitle(t),
       loading: t.view.webContents.isLoading(),
       favicon: t.favicon,
+      internal: isInternal(t.view.webContents.getURL()),
     })),
   };
 }
@@ -195,7 +208,7 @@ function layout() {
   if (!win || !active) return;
   const [w, h] = win.getContentSize();
   const full = fullscreenTabId === active.id;
-  const x = full ? 0 : SIDEBAR_W;
+  const x = full ? 0 : sidebarWidth();
   const y = full ? 0 : chromeHeight();
   active.view.setBounds({ x, y, width: Math.max(0, w - x), height: Math.max(0, h - y) });
 }
@@ -287,10 +300,16 @@ function wire(tab) {
     push();
   });
   wc.on('did-start-loading', push);
-  wc.on('did-stop-loading', push);
+  wc.on('did-stop-loading', () => {
+    const url = wc.getURL();
+    // Many sites never announce an icon; most still have /favicon.ico.
+    if (!tab.favicon && isWeb(url)) tab.favicon = `${originOf(url)}/favicon.ico`;
+    push();
+  });
   wc.on('zoom-changed', (_e, direction) => { if (tab === activeTab()) zoom(direction === 'in' ? 1 : -1); });
   wc.on('did-navigate', (_e, url) => {
-    tab.favicon = '';
+    // Keep the icon while moving around the same site; clear it for a new site.
+    if (!tab.favicon || originOf(tab.favicon) !== originOf(url)) tab.favicon = '';
     applyZoom(wc);
     if (isWeb(url)) addHistory(url, wc.getTitle());
     push();
@@ -454,14 +473,28 @@ function toggleBookmark() {
 const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 let zoomStore = null;
 
+function originOf(url) {
+  try { return new URL(url).origin; } catch (_) { return ''; }
+}
+
 function hostOf(url) {
   try { return new URL(url).host; } catch (_) { return ''; }
 }
 
+function defaultZoom() {
+  return getSettings().defaultZoom / 100;
+}
+
+function siteZoom(url) {
+  if (!isWeb(url)) return 1;
+  return (zoomStore && zoomStore.data[hostOf(url)]) || defaultZoom();
+}
+
 function applyZoom(wc) {
+  if (wc.isDestroyed()) return;
   const url = wc.getURL();
   if (!isWeb(url) || !zoomStore) return;
-  const f = zoomStore.data[hostOf(url)] || 1;
+  const f = siteZoom(url);
   if (Math.abs(wc.getZoomFactor() - f) > 0.001) wc.setZoomFactor(f);
 }
 
@@ -475,12 +508,12 @@ function zoom(dir) {
   const current = wc.getZoomFactor();
   let idx = ZOOM_STEPS.findIndex((z) => z >= current - 0.001);
   if (idx < 0) idx = ZOOM_STEPS.length - 1;
-  let next = 1;
+  let next = defaultZoom();
   if (dir > 0) next = ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, ZOOM_STEPS[idx] > current + 0.001 ? idx : idx + 1)];
   if (dir < 0) next = ZOOM_STEPS[Math.max(0, idx - 1)];
   wc.setZoomFactor(next);
   const host = hostOf(url);
-  if (next === 1) delete zoomStore.data[host];
+  if (Math.abs(next - defaultZoom()) < 0.001) delete zoomStore.data[host];
   else zoomStore.data[host] = next;
   zoomStore.save();
   push();
@@ -597,7 +630,7 @@ function mainMenuItems() {
     { type: 'separator' },
     { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
     { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-1) },
-    { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
+    { label: 'Reset size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
     { type: 'separator' },
     {
       label: 'Developer tools',
@@ -651,7 +684,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
         { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-1) },
-        { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
+        { label: 'Reset Size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
         { type: 'separator' },
         { label: 'Developer Tools', accelerator: 'F12', click: () => { const t = activeTab(); if (t) t.view.webContents.toggleDevTools(); } },
         { role: 'togglefullscreen' },

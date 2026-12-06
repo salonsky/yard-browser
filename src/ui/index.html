@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src http: https: data:">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' http: https: data:">
   <title>Yard Browser</title>
   <link rel="stylesheet" href="ui.css">
 </head>
@@ -69,6 +69,9 @@
     <button data-page="settings" title="Settings">
       <svg viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
       <span>Settings</span>
+    </button>
+    <button id="collapse" class="collapse" title="Make sidebar smaller" aria-label="Make sidebar smaller">
+      <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
     <button id="theme" class="theme" title="Switch light / dark" aria-label="Switch light or dark theme">
       <b></b>

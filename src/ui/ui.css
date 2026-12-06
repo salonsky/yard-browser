@@ -262,7 +262,7 @@ body.bar #bookmarks { display: flex; }
   left: 0;
   top: var(--chrome-h);
   bottom: 0;
-  width: 64px;
+  width: var(--side-w, 64px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -341,3 +341,24 @@ body.bar #bookmarks { display: flex; }
 }
 #zoom button:hover { background: var(--hover, rgba(127, 127, 127, 0.18)); }
 #zoom.changed #zoom-pct { color: var(--accent, #2fbf8f); }
+
+#sidebar .collapse {
+  margin-top: auto;
+  width: 32px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+}
+#sidebar .collapse:hover { background: var(--hover); color: var(--text); }
+#sidebar .collapse svg { width: 16px; height: 16px; transition: transform 0.15s; }
+#sidebar .collapse + .theme { margin-top: 6px; }
+
+body.compact #sidebar button[data-page] { width: 38px; padding: 9px 0; }
+body.compact #sidebar button[data-page] span { display: none; }
+body.compact #sidebar .collapse svg { transform: rotate(180deg); }
+body.compact #sidebar .theme { width: 34px; }
+body.compact #dl-dot { right: 5px; top: 5px; }
+[data-theme='light'] body.compact #sidebar .theme b,
+body.compact[data-theme='light'] #sidebar .theme b { transform: translateX(10px); }

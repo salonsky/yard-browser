@@ -13,6 +13,8 @@ function isImageUrl(url) {
   return /^(https?:|data:image\/)/i.test(url || '');
 }
 
+const failedIcons = new Set();
+
 function renderTabs() {
   tablist.textContent = '';
   for (const tab of state.tabs) {
@@ -20,10 +22,17 @@ function renderTabs() {
     el.className = 'tab' + (tab.id === state.activeId ? ' active' : '') + (tab.loading ? ' loading' : '');
     el.title = tab.title;
 
-    if (tab.favicon && isImageUrl(tab.favicon) && !tab.loading) {
+    const icon = tab.internal ? 'yard-icon.png' : tab.favicon;
+    if (icon && (tab.internal || isImageUrl(icon)) && !failedIcons.has(icon) && !tab.loading) {
       const img = document.createElement('img');
-      img.src = tab.favicon;
       img.alt = '';
+      img.addEventListener('error', () => {
+        failedIcons.add(icon);
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        img.replaceWith(dot);
+      });
+      img.src = icon;
       el.appendChild(img);
     } else {
       const dot = document.createElement('span');
@@ -88,6 +97,12 @@ function render() {
   document.documentElement.dataset.theme = theme;
   document.documentElement.style.setProperty('--chrome-h', `${state.chromeHeight || 82}px`);
   document.body.classList.toggle('bar', !!state.settings.bookmarksBar);
+  document.documentElement.style.setProperty('--side-w', `${state.sidebarWidth || 64}px`);
+  const compact = !!state.settings.compactSidebar;
+  document.body.classList.toggle('compact', compact);
+  const label = compact ? 'Make sidebar bigger' : 'Make sidebar smaller';
+  $('collapse').title = label;
+  $('collapse').setAttribute('aria-label', label);
 
   renderTabs();
   renderBookmarks();
@@ -124,6 +139,9 @@ $('star').addEventListener('click', () => window.yard.toggleBookmark());
 $('menu').addEventListener('click', () => {
   const r = $('menu').getBoundingClientRect();
   window.yard.openMenu(r.right - 4, r.bottom + 4);
+});
+$('collapse').addEventListener('click', () => {
+  window.yard.setSetting('compactSidebar', !state.settings.compactSidebar);
 });
 $('theme').addEventListener('click', () => {
   window.yard.setSetting('theme', state.dark ? 'light' : 'dark');

@@ -19,11 +19,14 @@ function render(payload) {
   if (!built) {
     fill($('searchEngine'), options.engines);
     fill($('city'), options.cities);
+    fill($('defaultZoom'), options.zooms.map((z) => ({ id: String(z), name: `${z}%` })));
     built = true;
   }
   $('theme').value = values.theme;
   $('searchEngine').value = values.searchEngine;
   $('bookmarksBar').checked = values.bookmarksBar;
+  $('compactSidebar').checked = values.compactSidebar;
+  $('defaultZoom').value = String(values.defaultZoom);
   $('weather').checked = values.weather;
   $('city').value = values.city;
   $('city').disabled = !values.weather;
@@ -33,7 +36,8 @@ function render(payload) {
 for (const id of ['theme', 'searchEngine', 'city']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.value));
 }
-for (const id of ['bookmarksBar', 'weather']) {
+$('defaultZoom').addEventListener('change', (e) => window.yard.setSetting('defaultZoom', Number(e.target.value)));
+for (const id of ['bookmarksBar', 'weather', 'compactSidebar']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.checked));
 }
 
