@@ -1,7 +1,7 @@
 {
   "name": "yard-browser",
   "productName": "Yard Browser",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Yard Browser: a fast, secure browser for Caribbean small businesses.",
   "main": "src/main.js",
   "author": "Stetson Pollard",

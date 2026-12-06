@@ -5,9 +5,21 @@
 // (file:, javascript:, data: ...) is treated as a search so a typed or pasted
 // string can never reach local files or run script.
 
-const SEARCH_URL = 'https://search.brave.com/search?q=';
+const SEARCH_ENGINES = {
+  brave: { name: 'Brave Search', url: 'https://search.brave.com/search' },
+  google: { name: 'Google', url: 'https://www.google.com/search' },
+  duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/' },
+  bing: { name: 'Bing', url: 'https://www.bing.com/search' },
+};
 
-function resolveInput(raw) {
+const DEFAULT_ENGINE = 'brave';
+
+function searchUrl(text, engine) {
+  const e = SEARCH_ENGINES[engine] || SEARCH_ENGINES[DEFAULT_ENGINE];
+  return `${e.url}?q=${encodeURIComponent(text)}`;
+}
+
+function resolveInput(raw, engine) {
   const text = String(raw == null ? '' : raw).trim();
   if (!text) return null;
 
@@ -22,7 +34,7 @@ function resolveInput(raw) {
     return 'https://' + text;
   }
 
-  return SEARCH_URL + encodeURIComponent(text);
+  return searchUrl(text, engine);
 }
 
-module.exports = { resolveInput, SEARCH_URL };
+module.exports = { resolveInput, searchUrl, SEARCH_ENGINES, DEFAULT_ENGINE };

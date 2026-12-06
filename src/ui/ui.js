@@ -5,7 +5,9 @@ const address = $('address');
 const tablist = $('tablist');
 const bookmarksBar = $('bookmarks');
 
-let state = { tabs: [], activeId: null, url: '', bookmarks: [] };
+let state = { tabs: [], activeId: null, url: '', bookmarks: [], settings: {}, dark: true };
+
+if (window.yard.platform === 'darwin') document.body.classList.add('mac');
 
 function isImageUrl(url) {
   return /^(https?:|data:image\/)/i.test(url || '');
@@ -62,7 +64,7 @@ function renderBookmarks() {
   if (!state.bookmarks.length) {
     const hint = document.createElement('span');
     hint.className = 'hint';
-    hint.textContent = 'Press the star or Ctrl+D to bookmark a page. Right-click a bookmark to remove it.';
+    hint.textContent = 'Press the star or Ctrl+D to bookmark a page.';
     bookmarksBar.appendChild(hint);
     return;
   }
@@ -80,15 +82,27 @@ function renderBookmarks() {
 }
 
 function render() {
+  const theme = state.settings.theme === 'system'
+    ? (state.dark ? 'dark' : 'light')
+    : (state.settings.theme || 'dark');
+  document.documentElement.dataset.theme = theme;
+  document.documentElement.style.setProperty('--chrome-h', `${state.chromeHeight || 82}px`);
+  document.body.classList.toggle('bar', !!state.settings.bookmarksBar);
+
   renderTabs();
   renderBookmarks();
+
   $('back').disabled = !state.canGoBack;
   $('forward').disabled = !state.canGoForward;
   const star = $('star');
-  star.innerHTML = state.bookmarked ? '&#9733;' : '&#9734;';
   star.classList.toggle('on', !!state.bookmarked);
   star.disabled = !state.url;
   if (document.activeElement !== address) address.value = state.url || '';
+
+  for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
+    btn.classList.toggle('active', btn.dataset.page === state.page);
+  }
+  $('dl-dot').hidden = !state.activeDownloads;
 }
 
 function focusAddress() {
@@ -101,7 +115,16 @@ $('back').addEventListener('click', () => window.yard.back());
 $('forward').addEventListener('click', () => window.yard.forward());
 $('reload').addEventListener('click', () => window.yard.reload());
 $('star').addEventListener('click', () => window.yard.toggleBookmark());
-$('history').addEventListener('click', () => window.yard.openHistory());
+$('menu').addEventListener('click', () => {
+  const r = $('menu').getBoundingClientRect();
+  window.yard.openMenu(r.right - 4, r.bottom + 4);
+});
+$('theme').addEventListener('click', () => {
+  window.yard.setSetting('theme', state.dark ? 'light' : 'dark');
+});
+for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
+  btn.addEventListener('click', () => window.yard.openPage(btn.dataset.page));
+}
 
 address.addEventListener('focus', () => address.select());
 address.addEventListener('keydown', (e) => {

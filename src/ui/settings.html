@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Settings</title>
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body>
+  <main>
+    <header><h1>Settings</h1></header>
+    <p class="sub">Changes are saved as soon as you make them.</p>
+
+    <div class="card">
+      <div class="row">
+        <div><div class="label">Theme</div><div class="hint">Light, dark, or follow your computer.</div></div>
+        <select id="theme">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="system">Same as computer</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><div class="label">Search engine</div><div class="hint">Used for the address bar and the new-tab search box.</div></div>
+        <select id="searchEngine"></select>
+      </div>
+      <div class="row">
+        <div><div class="label">Show bookmarks bar</div><div class="hint">A row of your bookmarks under the address bar.</div></div>
+        <label class="switch"><input type="checkbox" id="bookmarksBar"><span></span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div><div class="label">Weather on the new-tab page</div><div class="hint">Looks up the temperature from Open-Meteo. Only the city below is sent, never your browsing.</div></div>
+        <label class="switch"><input type="checkbox" id="weather"><span></span></label>
+      </div>
+      <div class="row">
+        <div><div class="label">Weather city</div></div>
+        <select id="city"></select>
+      </div>
+    </div>
+
+    <p class="about" id="about"></p>
+  </main>
+  <script src="theme.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

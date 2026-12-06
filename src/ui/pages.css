@@ -1,0 +1,99 @@
+/* Shared styles for Yard's own pages: History, Bookmarks, Downloads, Settings, Extensions. */
+:root {
+  --bg: #0b1110;
+  --card: #121b1a;
+  --field: #0a0f0e;
+  --text: #e8f1ee;
+  --muted: #8fa5a0;
+  --line: rgba(255, 255, 255, 0.09);
+  --hover: #1d2d2a;
+  --accent: #2fbf86;
+}
+
+[data-theme='light'] {
+  --bg: #eef3f1;
+  --card: #ffffff;
+  --field: #e6eeeb;
+  --text: #14201d;
+  --muted: #587068;
+  --line: rgba(0, 0, 0, 0.1);
+  --hover: #dde8e4;
+  --accent: #14925f;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+main { max-width: 860px; margin: 0 auto; padding: 36px 28px 60px; }
+
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+h1 { margin: 0; font-size: 26px; }
+.sub { margin: 0 0 22px; color: var(--muted); }
+
+button, select {
+  font: inherit;
+  color: var(--text);
+}
+
+.btn {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) { background: var(--hover); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+
+.list { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.list li { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.list li:last-child { border-bottom: 0; }
+.list li:hover { background: var(--hover); }
+
+.grow { flex: 1; min-width: 0; }
+.grow a, .grow .name { display: block; color: var(--text); text-decoration: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.grow a:hover .name, .grow a:hover { text-decoration: underline; }
+.meta { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.empty { color: var(--muted); padding: 28px 4px; }
+
+.bar { height: 5px; margin-top: 7px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+
+.actions { display: flex; gap: 6px; flex: none; }
+.actions .btn { padding: 5px 10px; font-size: 12.5px; }
+
+/* settings */
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px 20px; margin-bottom: 18px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.row .label { font-weight: 600; }
+.row .hint { margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+select {
+  min-width: 170px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+}
+
+.switch { position: relative; width: 44px; height: 24px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.switch span { position: absolute; inset: 0; border-radius: 12px; background: var(--line); transition: background 0.15s; pointer-events: none; }
+.switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::after { transform: translateX(20px); }
+
+.about { color: var(--muted); font-size: 12.5px; }
+
+.soon { text-align: center; padding: 70px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+.soon h2 { margin: 0 0 8px; }
+.soon p { margin: 0 auto; max-width: 440px; color: var(--muted); line-height: 1.5; }

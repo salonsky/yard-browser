@@ -3,12 +3,15 @@
 A fast, secure desktop browser for Caribbean small businesses, with an AI assistant planned.
 Built on Chromium through Electron, so every website works.
 
-## What works in this version (0.1.0)
+## What works in this version (0.2.0)
 
-- Tabs, address bar, back / forward / reload, new-tab page with business shortcuts
-- Bookmarks bar (star button or Ctrl+D; right-click a bookmark to remove it) and history (Ctrl+H)
+- Tabs in the title bar, address bar, back / forward / reload, and a left sidebar: Home, History, Bookmarks, Downloads, Extensions (coming soon), Settings
+- Light and dark themes (toggle at the bottom of the sidebar)
+- New-tab page with a Caribbean sunset, clock, weather (Open-Meteo, can be turned off) and business shortcuts
+- Bookmarks (star button or Ctrl+D), optional bookmarks bar, history (Ctrl+H) and downloads (Ctrl+J)
+- Settings for theme, search engine (Brave, Google, DuckDuckGo, Bing), weather city and bookmarks bar
 - Built-in ad and tracker blocking (a starter list of well-known ad networks)
-- Search through Brave Search for anything typed that is not an address
+- Search through Brave Search by default for anything typed that is not an address
 - Keyboard shortcuts: Ctrl+T, Ctrl+W, Ctrl+L, Ctrl+R / F5, Alt+Left / Alt+Right, Ctrl+Tab, Ctrl+1-9, F12
 - Automatic updates from GitHub Releases
 

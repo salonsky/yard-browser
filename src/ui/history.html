@@ -1,21 +1,23 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'none'; script-src 'self'; style-src 'self'">
   <title>History</title>
-  <link rel="stylesheet" href="history.css">
+  <link rel="stylesheet" href="pages.css">
 </head>
 <body>
   <main>
     <header>
       <h1>History</h1>
-      <button id="clear">Clear history</button>
+      <button class="btn" id="clear">Clear history</button>
     </header>
-    <p id="empty" hidden>No history yet.</p>
-    <ul id="list"></ul>
+    <p class="sub">Pages you have visited, newest first.</p>
+    <p class="empty" id="empty" hidden>No history yet.</p>
+    <ul class="list" id="list"></ul>
   </main>
+  <script src="theme.js"></script>
   <script src="history.js"></script>
 </body>
 </html>

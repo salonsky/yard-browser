@@ -9,20 +9,21 @@ function when(ms) {
 
 function render(items) {
   list.textContent = '';
-  empty.hidden = items.length > 0;
-  for (const item of items) {
-    if (!/^https?:\/\//i.test(item.url)) continue;
+  const rows = items.filter((item) => /^https?:\/\//i.test(item.url));
+  empty.hidden = rows.length > 0;
+  list.hidden = rows.length === 0;
+  for (const item of rows) {
     const li = document.createElement('li');
+    const box = document.createElement('div');
+    box.className = 'grow';
     const a = document.createElement('a');
     a.href = item.url;
-    const title = document.createElement('span');
-    title.className = 'title';
-    title.textContent = item.title || item.url;
+    a.textContent = item.title || item.url;
     const meta = document.createElement('span');
     meta.className = 'meta';
     meta.textContent = `${when(item.time)}  ·  ${item.url}`;
-    a.append(title, meta);
-    li.appendChild(a);
+    box.append(a, meta);
+    li.appendChild(box);
     list.appendChild(li);
   }
 }
@@ -32,4 +33,8 @@ document.getElementById('clear').addEventListener('click', async () => {
   render([]);
 });
 
-window.yard.getHistory().then((items) => render(items || []));
+function refresh() {
+  window.yard.getHistory().then((items) => render(items || []));
+}
+refresh();
+window.addEventListener('focus', refresh);

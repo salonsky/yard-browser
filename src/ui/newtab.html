@@ -1,28 +1,47 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://api.open-meteo.com">
   <title>New Tab</title>
   <link rel="stylesheet" href="newtab.css">
 </head>
 <body>
-  <main>
-    <h1>Yard</h1>
-    <p class="tag">Your browser for Caribbean business</p>
+  <header class="top">
+    <div id="weather" class="glass" hidden>
+      <span id="w-icon" aria-hidden="true"></span>
+      <div><strong id="w-temp"></strong><small id="w-city"></small></div>
+    </div>
+    <div class="glass" id="clock">
+      <small id="c-date"></small><strong id="c-time"></strong>
+    </div>
+  </header>
 
-    <form action="https://search.brave.com/search" method="get" autocomplete="off">
-      <input name="q" type="search" placeholder="Search the web" autofocus aria-label="Search the web">
+  <main>
+    <h1><span>Y</span>ard</h1>
+    <p class="tag"><i></i>YOUR BROWSER FOR CARIBBEAN BUSINESS<i></i></p>
+
+    <form id="search" action="https://search.brave.com/search" method="get" autocomplete="off">
+      <svg viewBox="0 0 24 24" class="lens" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="q" name="q" type="search" placeholder="Search the web..." autofocus aria-label="Search the web">
+      <button type="button" id="ai" disabled title="AI search is coming soon" aria-label="AI search (coming soon)">
+        <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>
+      </button>
     </form>
 
     <nav class="tiles" aria-label="Shortcuts">
-      <a href="https://aismartbooking.com"><span class="icon">A</span>AISmartBooking</a>
-      <a href="https://www.instagram.com"><span class="icon">I</span>Instagram</a>
-      <a href="https://www.facebook.com"><span class="icon">F</span>Facebook</a>
-      <a href="https://web.whatsapp.com"><span class="icon">W</span>WhatsApp</a>
-      <a href="https://mail.google.com"><span class="icon">G</span>Gmail</a>
-      <a href="https://www.youtube.com"><span class="icon">Y</span>YouTube</a>
+      <a href="https://aismartbooking.com" class="t-ai"><span>A</span>AISmartBooking</a>
+      <a href="https://www.instagram.com" class="t-ig"><span>I</span>Instagram</a>
+      <a href="https://www.facebook.com" class="t-fb"><span>F</span>Facebook</a>
+      <a href="https://web.whatsapp.com" class="t-wa"><span>W</span>WhatsApp</a>
+      <a href="https://mail.google.com" class="t-gm"><span>G</span>Gmail</a>
+      <a href="https://www.youtube.com" class="t-yt"><span>Y</span>YouTube</a>
     </nav>
   </main>
+
+  <aside class="glass quote"><b>&ldquo;</b><p id="quote"></p></aside>
+
+  <script src="newtab.js"></script>
 </body>
 </html>

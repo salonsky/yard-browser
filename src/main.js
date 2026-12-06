@@ -1,33 +1,148 @@
 'use strict';
 
 const {
-  app, BrowserWindow, WebContentsView, ipcMain, session, Menu, clipboard,
+  app, BrowserWindow, WebContentsView, ipcMain, session, Menu, clipboard, nativeTheme, shell,
 } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { Store } = require('./store');
-const { resolveInput } = require('./address');
+const { resolveInput, SEARCH_ENGINES } = require('./address');
 const { isBlockedHost } = require('./blocklist');
+const { CITIES } = require('./cities');
 
-const CHROME_HEIGHT = 112; // tab strip 38 + toolbar 44 + bookmarks bar 30
+// Layout (pixels)
+const TITLEBAR_H = 38;
+const TOOLBAR_H = 44;
+const BAR_H = 30; // optional bookmarks bar
+const SIDEBAR_W = 64;
+
 const UI_BASE = pathToFileURL(path.join(__dirname, 'ui')).href + '/';
-const NEWTAB_URL = UI_BASE + 'newtab.html';
-const HISTORY_URL = UI_BASE + 'history.html';
+const PAGES = {
+  home: 'newtab.html',
+  history: 'history.html',
+  bookmarks: 'bookmarks.html',
+  downloads: 'downloads.html',
+  extensions: 'extensions.html',
+  settings: 'settings.html',
+};
+const PAGE_TITLES = {
+  home: 'New Tab',
+  history: 'History',
+  bookmarks: 'Bookmarks',
+  downloads: 'Downloads',
+  extensions: 'Extensions',
+  settings: 'Settings',
+};
+const NEWTAB_URL = UI_BASE + PAGES.home;
 const MAX_HISTORY = 5000;
+const RISKY_EXTENSIONS = new Set([
+  '.exe', '.msi', '.bat', '.cmd', '.com', '.scr', '.ps1', '.vbs', '.vbe', '.js', '.jse',
+  '.wsf', '.jar', '.lnk', '.dll', '.reg', '.hta', '.app', '.dmg', '.pkg', '.sh',
+]);
+
+const DEFAULT_SETTINGS = {
+  theme: 'dark',
+  searchEngine: 'brave',
+  weather: true,
+  city: 'port-of-spain',
+  bookmarksBar: false,
+};
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
 const isWeb = (u) => typeof u === 'string' && /^https?:\/\//i.test(u);
+const stripQuery = (u) => String(u || '').split(/[?#]/)[0];
+const pageUrl = (name) => UI_BASE + PAGES[name];
+function pageNameOf(url) {
+  const clean = stripQuery(url);
+  return Object.keys(PAGES).find((name) => clean === pageUrl(name)) || null;
+}
 
 let win = null;
 let bookmarks = null;
 let history = null;
+let downloads = null;
+let settingsStore = null;
 const tabs = [];
 let activeId = null;
 let nextId = 1;
 let fullscreenTabId = null;
+let downloadCounter = 0;
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
+}
+
+// ------------------------------------------------------------- settings
+
+function validSetting(key, value) {
+  switch (key) {
+    case 'theme': return ['dark', 'light', 'system'].includes(value);
+    case 'searchEngine': return Object.prototype.hasOwnProperty.call(SEARCH_ENGINES, value);
+    case 'city': return CITIES.some((c) => c.id === value);
+    case 'weather':
+    case 'bookmarksBar': return typeof value === 'boolean';
+    default: return false;
+  }
+}
+
+function getSettings() {
+  const out = { ...DEFAULT_SETTINGS };
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    if (validSetting(key, settingsStore.data[key])) out[key] = settingsStore.data[key];
+  }
+  return out;
+}
+
+function settingsPayload() {
+  return {
+    values: getSettings(),
+    dark: nativeTheme.shouldUseDarkColors,
+    version: app.getVersion(),
+    options: {
+      engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.name, url: e.url })),
+      cities: CITIES,
+    },
+  };
+}
+
+function chromeHeight() {
+  return TITLEBAR_H + TOOLBAR_H + (getSettings().bookmarksBar ? BAR_H : 0);
+}
+
+function updateOverlay() {
+  if (!win || win.isDestroyed() || process.platform === 'darwin') return;
+  const dark = nativeTheme.shouldUseDarkColors;
+  try {
+    win.setTitleBarOverlay({
+      color: dark ? '#0b1110' : '#dfe8e4',
+      symbolColor: dark ? '#e8f1ee' : '#14201d',
+      height: TITLEBAR_H,
+    });
+  } catch (_) { /* not supported on this platform */ }
+}
+
+function broadcastSettings() {
+  const payload = settingsPayload();
+  for (const tab of tabs) {
+    const wc = tab.view.webContents;
+    if (!wc.isDestroyed() && isInternal(wc.getURL())) wc.send('settings', payload);
+  }
+}
+
+function applySettings() {
+  nativeTheme.themeSource = getSettings().theme;
+  updateOverlay();
+  layout();
+  push();
+  broadcastSettings();
+}
+
+function setSetting(key, value) {
+  if (!validSetting(key, value)) return;
+  settingsStore.data[key] = value;
+  settingsStore.save();
+  applySettings();
 }
 
 // ---------------------------------------------------------------- state
@@ -37,8 +152,8 @@ const activeTab = () => tabs.find((t) => t.id === activeId) || null;
 function tabTitle(tab) {
   const wc = tab.view.webContents;
   const url = wc.getURL();
-  if (url === NEWTAB_URL) return 'New Tab';
-  if (url === HISTORY_URL) return 'History';
+  const page = pageNameOf(url);
+  if (page) return PAGE_TITLES[page];
   return wc.getTitle() || url || 'New Tab';
 }
 
@@ -50,6 +165,11 @@ function snapshot() {
   return {
     activeId,
     url,
+    page: pageNameOf(rawUrl),
+    chromeHeight: chromeHeight(),
+    dark: nativeTheme.shouldUseDarkColors,
+    settings: getSettings(),
+    activeDownloads: downloads.data.filter((d) => d.state === 'progressing').length,
     canGoBack: wc ? wc.navigationHistory.canGoBack() : false,
     canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
     bookmarked: !!url && bookmarks.data.some((b) => b.url === url),
@@ -74,8 +194,9 @@ function layout() {
   if (!win || !active) return;
   const [w, h] = win.getContentSize();
   const full = fullscreenTabId === active.id;
-  const top = full ? 0 : CHROME_HEIGHT;
-  active.view.setBounds({ x: 0, y: top, width: w, height: Math.max(0, h - top) });
+  const x = full ? 0 : SIDEBAR_W;
+  const y = full ? 0 : chromeHeight();
+  active.view.setBounds({ x, y, width: Math.max(0, w - x), height: Math.max(0, h - y) });
 }
 
 // -------------------------------------------------------------- history
@@ -93,6 +214,63 @@ function recordTitle(url, title) {
     history.save();
   }
 }
+
+// ------------------------------------------------------------ downloads
+
+function uniqueName(dir, filename) {
+  const ext = path.extname(filename);
+  const base = path.basename(filename, ext) || 'download';
+  let name = base + ext;
+  for (let n = 1; fs.existsSync(path.join(dir, name)); n += 1) name = `${base} (${n})${ext}`;
+  return name;
+}
+
+function setupDownloads() {
+  // Anything still "in progress" from a previous run did not finish.
+  for (const d of downloads.data) if (d.state === 'progressing') d.state = 'interrupted';
+
+  session.defaultSession.on('will-download', (_e, item) => {
+    const dir = app.getPath('downloads');
+    const name = uniqueName(dir, item.getFilename());
+    const full = path.join(dir, name);
+    item.setSavePath(full);
+
+    downloadCounter += 1;
+    const rec = {
+      id: `${Date.now()}-${downloadCounter}`,
+      name,
+      url: item.getURL(),
+      path: full,
+      state: 'progressing',
+      received: 0,
+      total: item.getTotalBytes(),
+      time: Date.now(),
+    };
+    downloads.data.unshift(rec);
+    downloads.save();
+    push();
+
+    let lastPush = 0;
+    item.on('updated', (_ev, state) => {
+      rec.received = item.getReceivedBytes();
+      rec.total = item.getTotalBytes();
+      rec.state = state === 'interrupted' ? 'interrupted' : 'progressing';
+      if (Date.now() - lastPush > 700) {
+        lastPush = Date.now();
+        push();
+      }
+    });
+    item.once('done', (_ev, state) => {
+      rec.received = item.getReceivedBytes();
+      rec.total = item.getTotalBytes();
+      rec.state = state; // completed, cancelled or interrupted
+      downloads.save();
+      push();
+    });
+  });
+}
+
+const findDownload = (id) => downloads.data.find((d) => d.id === id);
 
 // ----------------------------------------------------------------- tabs
 
@@ -116,6 +294,10 @@ function wire(tab) {
   });
   wc.on('did-navigate-in-page', (_e, _url, isMainFrame) => {
     if (isMainFrame) push();
+  });
+  // Yard's own pages get the current settings as soon as they load.
+  wc.on('did-finish-load', () => {
+    if (isInternal(wc.getURL())) wc.send('settings', settingsPayload());
   });
 
   // Links that ask for a new window open as a new tab instead.
@@ -189,7 +371,7 @@ function createTab(url = NEWTAB_URL, activate = true) {
       spellcheck: true,
     },
   });
-  view.setBackgroundColor('#ffffff');
+  view.setBackgroundColor(isInternal(url) ? '#0b1110' : '#ffffff');
   const tab = { id: nextId++, view, favicon: '' };
   tabs.push(tab);
   wire(tab);
@@ -236,10 +418,21 @@ function cycleTab(step) {
   activateTab(tabs[(index + step + tabs.length) % tabs.length].id);
 }
 
-function openHistoryTab() {
-  const existing = tabs.find((t) => t.view.webContents.getURL() === HISTORY_URL);
-  if (existing) activateTab(existing.id);
-  else createTab(HISTORY_URL);
+// Opens one of Yard's own pages, reusing its tab if it is already open.
+function openPage(name) {
+  if (!PAGES[name]) return;
+  const url = pageUrl(name);
+  const existing = tabs.find((t) => stripQuery(t.view.webContents.getURL()) === url);
+  if (existing) {
+    activateTab(existing.id);
+    return;
+  }
+  const active = activeTab();
+  if (active && stripQuery(active.view.webContents.getURL()) === NEWTAB_URL) {
+    active.view.webContents.loadURL(url).catch(() => {});
+    return;
+  }
+  createTab(url);
 }
 
 function toggleBookmark() {
@@ -277,8 +470,10 @@ function setupIpc() {
   handle('tab:new', () => { createTab(); });
   handle('tab:close', (id) => { if (Number.isInteger(id)) closeTab(id); });
   handle('tab:activate', (id) => { if (Number.isInteger(id)) activateTab(id); });
+  handle('page:open', (name) => { if (typeof name === 'string') openPage(name); });
+
   handle('nav:go', (text) => {
-    const url = resolveInput(text);
+    const url = resolveInput(text, getSettings().searchEngine);
     const tab = activeTab();
     if (!url || !tab) return;
     tab.view.webContents.loadURL(url).catch(() => {});
@@ -296,6 +491,11 @@ function setupIpc() {
     const tab = activeTab();
     if (tab) tab.view.webContents.reload();
   });
+  handle('menu:open', (x, y) => {
+    if (typeof x !== 'number' || typeof y !== 'number') return;
+    Menu.buildFromTemplate(mainMenuItems()).popup({ window: win, x: Math.round(x), y: Math.round(y) });
+  });
+
   handle('bookmark:toggle', () => toggleBookmark());
   handle('bookmark:remove', (url) => {
     const index = bookmarks.data.findIndex((b) => b.url === url);
@@ -305,19 +505,77 @@ function setupIpc() {
       push();
     }
   });
-  handle('history:open', () => openHistoryTab());
+  handle('bookmarks:get', () => bookmarks.data);
+
   handle('history:get', () => history.data.slice(0, 1000));
   handle('history:clear', () => {
     history.data = [];
     history.save();
     return true;
   });
+
+  handle('downloads:get', () => downloads.data);
+  handle('download:open', (id) => {
+    const d = findDownload(id);
+    if (!d || d.state !== 'completed' || !fs.existsSync(d.path)) return false;
+    // Programs and scripts are never launched from the browser, only shown in their folder.
+    if (RISKY_EXTENSIONS.has(path.extname(d.path).toLowerCase())) {
+      shell.showItemInFolder(d.path);
+      return false;
+    }
+    shell.openPath(d.path);
+    return true;
+  });
+  handle('download:show', (id) => {
+    const d = findDownload(id);
+    if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path);
+  });
+  handle('download:remove', (id) => {
+    const i = downloads.data.findIndex((d) => d.id === id && d.state !== 'progressing');
+    if (i >= 0) {
+      downloads.data.splice(i, 1);
+      downloads.save();
+      push();
+    }
+  });
+  handle('downloads:clear', () => {
+    downloads.data = downloads.data.filter((d) => d.state === 'progressing');
+    downloads.save();
+    push();
+  });
+
+  handle('settings:get', () => settingsPayload());
+  handle('settings:set', (key, value) => { setSetting(key, value); });
 }
 
 // ----------------------------------------------------------------- menu
 
 function sendToUi(channel) {
   if (win && !win.isDestroyed()) win.webContents.send(channel);
+}
+
+function mainMenuItems() {
+  return [
+    { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => createTab() },
+    { type: 'separator' },
+    { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
+    { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
+    { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
+    { label: 'Settings', click: () => openPage('settings') },
+    { type: 'separator' },
+    { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(0.5) },
+    { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-0.5) },
+    { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
+    { type: 'separator' },
+    {
+      label: 'Developer tools',
+      accelerator: 'F12',
+      click: () => { const t = activeTab(); if (t) t.view.webContents.toggleDevTools(); },
+    },
+    { type: 'separator' },
+    { label: `Yard Browser ${app.getVersion()}`, enabled: false },
+    { role: 'quit', label: 'Exit' },
+  ];
 }
 
 function buildMenu() {
@@ -332,6 +590,7 @@ function buildMenu() {
       },
     });
   }
+  const reload = () => { const t = activeTab(); if (t) t.view.webContents.reload(); };
 
   const template = [
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
@@ -342,7 +601,9 @@ function buildMenu() {
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => closeTab(activeId) },
         { label: 'Focus Address Bar', accelerator: 'CmdOrCtrl+L', click: () => sendToUi('focus-address') },
         { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => toggleBookmark() },
-        { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openHistoryTab() },
+        { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
+        { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
+        { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
         { type: 'separator' },
         { role: 'quit' },
       ],
@@ -351,8 +612,8 @@ function buildMenu() {
     {
       label: 'View',
       submenu: [
-        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: () => { const t = activeTab(); if (t) t.view.webContents.reload(); } },
-        { label: 'Reload (F5)', accelerator: 'F5', visible: false, click: () => { const t = activeTab(); if (t) t.view.webContents.reload(); } },
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: reload },
+        { label: 'Reload (F5)', accelerator: 'F5', visible: false, click: reload },
         { label: 'Back', accelerator: 'Alt+Left', click: () => { const t = activeTab(); if (t) t.view.webContents.navigationHistory.goBack(); } },
         { label: 'Forward', accelerator: 'Alt+Right', click: () => { const t = activeTab(); if (t) t.view.webContents.navigationHistory.goForward(); } },
         { type: 'separator' },
@@ -389,7 +650,7 @@ function hardenSession() {
     .replace(/\s*Yard Browser\/\S+/i, '');
   ses.setUserAgent(ua);
 
-  // Websites get no extra permissions in this first version. A permission
+  // Websites get no extra permissions in this version. A permission
   // prompt (camera, microphone, location, notifications) is planned.
   const allowed = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
   ses.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
@@ -421,14 +682,26 @@ function initUpdates() {
 // ------------------------------------------------------------------ app
 
 function createWindow() {
+  const dark = nativeTheme.shouldUseDarkColors;
   win = new BrowserWindow({
     width: 1280,
     height: 820,
-    minWidth: 640,
+    minWidth: 720,
     minHeight: 480,
     title: 'Yard Browser',
-    backgroundColor: '#101514',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    backgroundColor: dark ? '#0b1110' : '#dfe8e4',
     autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 14, y: 12 } }
+      : {
+        titleBarOverlay: {
+          color: dark ? '#0b1110' : '#dfe8e4',
+          symbolColor: dark ? '#e8f1ee' : '#14201d',
+          height: TITLEBAR_H,
+        },
+      }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -466,8 +739,18 @@ app.whenReady().then(() => {
   const dir = app.getPath('userData');
   bookmarks = new Store(path.join(dir, 'bookmarks.json'), []);
   history = new Store(path.join(dir, 'history.json'), []);
+  downloads = new Store(path.join(dir, 'downloads.json'), []);
+  settingsStore = new Store(path.join(dir, 'settings.json'), {});
+
+  nativeTheme.themeSource = getSettings().theme;
+  nativeTheme.on('updated', () => {
+    updateOverlay();
+    push();
+    broadcastSettings();
+  });
 
   hardenSession();
+  setupDownloads();
   setupIpc();
   createWindow();
   buildMenu();
@@ -476,8 +759,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  if (bookmarks) bookmarks.flush();
-  if (history) history.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

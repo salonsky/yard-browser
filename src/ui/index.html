@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
@@ -8,20 +8,68 @@
   <link rel="stylesheet" href="ui.css">
 </head>
 <body>
-  <div id="tabstrip">
+  <div id="titlebar">
+    <div id="logo" aria-hidden="true">Y</div>
     <div id="tablist"></div>
     <button id="newtab" title="New tab (Ctrl+T)" aria-label="New tab">+</button>
   </div>
+
   <div id="toolbar">
-    <button id="back" title="Back (Alt+Left)" aria-label="Back">&#8249;</button>
-    <button id="forward" title="Forward (Alt+Right)" aria-label="Forward">&#8250;</button>
-    <button id="reload" title="Reload (Ctrl+R)" aria-label="Reload">&#8635;</button>
-    <input id="address" type="text" spellcheck="false" autocomplete="off"
-           placeholder="Search or enter address" aria-label="Address bar">
-    <button id="star" title="Bookmark this page (Ctrl+D)" aria-label="Bookmark this page">&#9734;</button>
-    <button id="history" title="History (Ctrl+H)" aria-label="History">&#9719;</button>
+    <button id="back" title="Back (Alt+Left)" aria-label="Back">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button id="forward" title="Forward (Alt+Right)" aria-label="Forward">
+      <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <button id="reload" title="Reload (Ctrl+R)" aria-label="Reload">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>
+    </button>
+    <div id="field">
+      <svg viewBox="0 0 24 24" class="lens"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="address" type="text" spellcheck="false" autocomplete="off"
+             placeholder="Search or enter address" aria-label="Address bar">
+    </div>
+    <button id="star" title="Bookmark this page (Ctrl+D)" aria-label="Bookmark this page">
+      <svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>
+    </button>
+    <button id="menu" title="Menu" aria-label="Menu">
+      <svg viewBox="0 0 24 24" class="fill"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
+    </button>
   </div>
+
   <div id="bookmarks"></div>
+
+  <nav id="sidebar" aria-label="Yard sections">
+    <button data-page="home" title="Home">
+      <svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
+      <span>Home</span>
+    </button>
+    <button data-page="history" title="History (Ctrl+H)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>History</span>
+    </button>
+    <button data-page="bookmarks" title="Bookmarks (Ctrl+Shift+O)">
+      <svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+      <span>Bookmarks</span>
+    </button>
+    <button data-page="downloads" title="Downloads (Ctrl+J)">
+      <svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 11l5 5 5-5"/><path d="M5 21h14"/></svg>
+      <i id="dl-dot" hidden></i>
+      <span>Downloads</span>
+    </button>
+    <button data-page="extensions" title="Extensions">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+      <span>Extensions</span>
+    </button>
+    <button data-page="settings" title="Settings">
+      <svg viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+      <span>Settings</span>
+    </button>
+    <button id="theme" class="theme" title="Switch light / dark" aria-label="Switch light or dark theme">
+      <b></b>
+    </button>
+  </nav>
+
   <script src="ui.js"></script>
 </body>
 </html>
