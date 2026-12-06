@@ -23,7 +23,6 @@ Built on Chromium through Electron, so every website works.
 
 ## Known limits
 
-- Websites cannot yet use the camera, microphone, location or notifications (a permission prompt is planned).
 - Not signed yet, so Windows shows a "Windows protected your PC" screen: choose *More info*, then *Run anyway*.
 - No Chrome import, AI search or sidebar yet. These come in the next phases.
 
