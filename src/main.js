@@ -169,6 +169,7 @@ function snapshot() {
     chromeHeight: chromeHeight(),
     dark: nativeTheme.shouldUseDarkColors,
     settings: getSettings(),
+    zoom: Math.round(((zoomStore && url && zoomStore.data[hostOf(rawUrl)]) || 1) * 100),
     activeDownloads: downloads.data.filter((d) => d.state === 'progressing').length,
     canGoBack: wc ? wc.navigationHistory.canGoBack() : false,
     canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
@@ -287,8 +288,10 @@ function wire(tab) {
   });
   wc.on('did-start-loading', push);
   wc.on('did-stop-loading', push);
+  wc.on('zoom-changed', (_e, direction) => { if (tab === activeTab()) zoom(direction === 'in' ? 1 : -1); });
   wc.on('did-navigate', (_e, url) => {
     tab.favicon = '';
+    applyZoom(wc);
     if (isWeb(url)) addHistory(url, wc.getTitle());
     push();
   });
@@ -448,11 +451,39 @@ function toggleBookmark() {
   push();
 }
 
-function zoom(delta) {
+const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+let zoomStore = null;
+
+function hostOf(url) {
+  try { return new URL(url).host; } catch (_) { return ''; }
+}
+
+function applyZoom(wc) {
+  const url = wc.getURL();
+  if (!isWeb(url) || !zoomStore) return;
+  const f = zoomStore.data[hostOf(url)] || 1;
+  if (Math.abs(wc.getZoomFactor() - f) > 0.001) wc.setZoomFactor(f);
+}
+
+// dir: 1 = bigger, -1 = smaller, 0 = back to 100%. Remembered per site.
+function zoom(dir) {
   const tab = activeTab();
   if (!tab) return;
   const wc = tab.view.webContents;
-  wc.setZoomLevel(delta === 0 ? 0 : Math.max(-3, Math.min(5, wc.getZoomLevel() + delta)));
+  const url = wc.getURL();
+  if (!isWeb(url)) return;
+  const current = wc.getZoomFactor();
+  let idx = ZOOM_STEPS.findIndex((z) => z >= current - 0.001);
+  if (idx < 0) idx = ZOOM_STEPS.length - 1;
+  let next = 1;
+  if (dir > 0) next = ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, ZOOM_STEPS[idx] > current + 0.001 ? idx : idx + 1)];
+  if (dir < 0) next = ZOOM_STEPS[Math.max(0, idx - 1)];
+  wc.setZoomFactor(next);
+  const host = hostOf(url);
+  if (next === 1) delete zoomStore.data[host];
+  else zoomStore.data[host] = next;
+  zoomStore.save();
+  push();
 }
 
 // ------------------------------------------------------------------ IPC
@@ -468,6 +499,7 @@ function handle(channel, fn) {
 function setupIpc() {
   handle('state:get', () => snapshot());
   handle('tab:new', () => { createTab(); });
+  handle('zoom:step', (dir) => { zoom(Math.sign(Number(dir)) || 0); });
   handle('tab:close', (id) => { if (Number.isInteger(id)) closeTab(id); });
   handle('tab:activate', (id) => { if (Number.isInteger(id)) activateTab(id); });
   handle('page:open', (name) => { if (typeof name === 'string') openPage(name); });
@@ -563,8 +595,8 @@ function mainMenuItems() {
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
     { label: 'Settings', click: () => openPage('settings') },
     { type: 'separator' },
-    { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(0.5) },
-    { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-0.5) },
+    { label: 'Zoom in', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
+    { label: 'Zoom out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-1) },
     { label: 'Actual size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
     { type: 'separator' },
     {
@@ -617,8 +649,8 @@ function buildMenu() {
         { label: 'Back', accelerator: 'Alt+Left', click: () => { const t = activeTab(); if (t) t.view.webContents.navigationHistory.goBack(); } },
         { label: 'Forward', accelerator: 'Alt+Right', click: () => { const t = activeTab(); if (t) t.view.webContents.navigationHistory.goForward(); } },
         { type: 'separator' },
-        { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(0.5) },
-        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-0.5) },
+        { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
+        { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: () => zoom(-1) },
         { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: () => zoom(0) },
         { type: 'separator' },
         { label: 'Developer Tools', accelerator: 'F12', click: () => { const t = activeTab(); if (t) t.view.webContents.toggleDevTools(); } },
@@ -741,6 +773,7 @@ app.whenReady().then(() => {
   history = new Store(path.join(dir, 'history.json'), []);
   downloads = new Store(path.join(dir, 'downloads.json'), []);
   settingsStore = new Store(path.join(dir, 'settings.json'), {});
+  zoomStore = new Store(path.join(dir, 'zoom.json'), {});
 
   nativeTheme.themeSource = getSettings().theme;
   nativeTheme.on('updated', () => {
@@ -759,7 +792,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

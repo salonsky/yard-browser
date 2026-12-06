@@ -17,6 +17,7 @@ if (location.protocol === 'file:') {
     onFocusAddress: (cb) => ipcRenderer.on('focus-address', () => cb()),
 
     newTab: () => call('tab:new'),
+    zoom: (dir) => call('zoom:step', dir),
     closeTab: (id) => call('tab:close', id),
     activateTab: (id) => call('tab:activate', id),
     openPage: (name) => call('page:open', name),

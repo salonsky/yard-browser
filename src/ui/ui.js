@@ -97,6 +97,9 @@ function render() {
   const star = $('star');
   star.classList.toggle('on', !!state.bookmarked);
   star.disabled = !state.url;
+  $('zoom').hidden = !state.url;
+  $('zoom-pct').textContent = `${state.zoom || 100}%`;
+  $('zoom').classList.toggle('changed', (state.zoom || 100) !== 100);
   if (document.activeElement !== address) address.value = state.url || '';
 
   for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
@@ -114,6 +117,9 @@ $('newtab').addEventListener('click', () => window.yard.newTab());
 $('back').addEventListener('click', () => window.yard.back());
 $('forward').addEventListener('click', () => window.yard.forward());
 $('reload').addEventListener('click', () => window.yard.reload());
+$('zoom-in').addEventListener('click', () => window.yard.zoom(1));
+$('zoom-out').addEventListener('click', () => window.yard.zoom(-1));
+$('zoom-pct').addEventListener('click', () => window.yard.zoom(0));
 $('star').addEventListener('click', () => window.yard.toggleBookmark());
 $('menu').addEventListener('click', () => {
   const r = $('menu').getBoundingClientRect();

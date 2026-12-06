@@ -320,3 +320,24 @@ body.bar #bookmarks { display: flex; }
 }
 
 [data-theme='light'] #sidebar .theme b { transform: translateX(20px); background: var(--star); }
+
+#zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 4px;
+}
+#zoom[hidden] { display: none; }
+#zoom button {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted, inherit);
+  font: 600 13px/1 inherit;
+  cursor: pointer;
+}
+#zoom button:hover { background: var(--hover, rgba(127, 127, 127, 0.18)); }
+#zoom.changed #zoom-pct { color: var(--accent, #2fbf8f); }

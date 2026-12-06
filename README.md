@@ -6,6 +6,7 @@ Built on Chromium through Electron, so every website works.
 ## What works in this version (0.2.0)
 
 - Tabs in the title bar, address bar, back / forward / reload, and a left sidebar: Home, History, Bookmarks, Downloads, Extensions (coming soon), Settings
+- Zoom controls in the toolbar (− / % / +), Ctrl+wheel, Ctrl +/−/0; remembered per site
 - Light and dark themes (toggle at the bottom of the sidebar)
 - New-tab page with a Caribbean sunset, clock, weather (Open-Meteo, can be turned off) and business shortcuts
 - Bookmarks (star button or Ctrl+D), optional bookmarks bar, history (Ctrl+H) and downloads (Ctrl+J)
