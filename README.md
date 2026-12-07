@@ -13,9 +13,10 @@ Built on Chromium through Electron, so every website works.
 - Asks before a site uses your camera, microphone, location or notifications, remembers the answer per site (Settings → Site permissions to reset), and only secure sites can ask
 - Screen sharing for video meetings, with a picker for the whole screen or one window
 - AI assistant with your own key (Gemini, ChatGPT or Claude): a side panel (sidebar ✨ or Ctrl+Shift+A) to summarise the page you're on, write Instagram captions and customer replies, or ask anything; also the ✨ in the new-tab search box, or start the address bar with `?`. Keys are encrypted with the operating system's protection and only used in the main process; page text is sent only when you ask about a page
+- Suggestions while typing in the address bar and the start-page search: matching pages from history and bookmarks, inline completion of sites you visit, and the search engine's own suggestions (can be turned off)
 - Light and dark themes (toggle at the bottom of the sidebar)
 - New-tab page with a Caribbean sunset, clock, weather (Open-Meteo, can be turned off) and business shortcuts
-- Bookmarks (star button or Ctrl+D), optional bookmarks bar, history (Ctrl+H) and downloads (Ctrl+J)
+- Bookmarks (star button or Ctrl+D) keep Chrome's folders: folders on the bookmarks bar open as menus, Other bookmarks at the right, and the Bookmarks page is a folder tree with search; optional bookmarks bar, history (Ctrl+H) and downloads (Ctrl+J)
 - Settings for theme, search engine (Brave, Google, DuckDuckGo, Bing), weather city and bookmarks bar
 - Built-in ad and tracker blocking (a starter list of well-known ad networks)
 - Search through Brave Search by default for anything typed that is not an address

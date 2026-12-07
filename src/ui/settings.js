@@ -27,6 +27,7 @@ function render(payload) {
   $('bookmarksBar').checked = values.bookmarksBar;
   $('compactSidebar').checked = values.compactSidebar;
   $('savePasswords').checked = values.savePasswords;
+  $('searchSuggestions').checked = values.searchSuggestions;
   $('defaultZoom').value = String(values.defaultZoom);
   $('uiScale').value = String(values.uiScale);
   $('weather').checked = values.weather;
@@ -42,7 +43,7 @@ $('uiScale').addEventListener('change', (e) => window.yard.setSetting('uiScale',
 $('defaultZoom').addEventListener('change', (e) => window.yard.setSetting('defaultZoom', Number(e.target.value)));
 $('open-passwords').addEventListener('click', () => window.yard.openPage('passwords'));
 $('open-import').addEventListener('click', () => window.yard.openPage('import'));
-for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords']) {
+for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.checked));
 }
 

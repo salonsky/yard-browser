@@ -427,3 +427,9 @@ svg { stroke-width: 1.6; }
 
 :focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
 #address:focus-visible { outline: none; }
+
+#bookmarks .folder { display: inline-flex; align-items: center; gap: 6px; }
+#bookmarks .folder svg { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
+#bookmarks .folder span { overflow: hidden; text-overflow: ellipsis; }
+#bookmarks .more { margin-left: auto; }
+#bookmarks .more[hidden] + .other { margin-left: auto; }

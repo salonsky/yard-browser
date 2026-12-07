@@ -16,6 +16,8 @@ const { Vault } = require('./vault');
 const importer = require('./importer');
 const perms = require('./permissions');
 const ai = require('./ai');
+const bmk = require('./bookmarks');
+const suggest = require('./suggest');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
@@ -64,6 +66,7 @@ const DEFAULT_SETTINGS = {
   defaultZoom: 100,
   savePasswords: true,
   uiScale: 100,
+  searchSuggestions: true,
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -86,6 +89,9 @@ let clientHints = null;
 let aiStore = null;
 let assistant = null; // { view, ready, queue: [] }
 let assistantOpen = false;
+let suggestView = null; // drop-down under the address bar
+let suggestShown = false;
+let remoteSuggest = null; // AbortController of the last engine request
 const aiRequests = new Map(); // id -> AbortController
 let lastImportFile = '';
 const tabs = [];
@@ -108,7 +114,8 @@ function validSetting(key, value) {
     case 'weather':
     case 'bookmarksBar':
     case 'compactSidebar':
-    case 'savePasswords': return typeof value === 'boolean';
+    case 'savePasswords':
+    case 'searchSuggestions': return typeof value === 'boolean';
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
@@ -274,6 +281,7 @@ function layout() {
       try { win.contentView.removeChildView(assistant.view); } catch (_) { /* not attached */ }
     }
   }
+  if (suggestShown && suggestView) win.contentView.addChildView(suggestView);
 }
 
 // -------------------------------------------------------------- history
@@ -538,7 +546,7 @@ function toggleBookmark() {
   if (!isWeb(url)) return;
   const index = bookmarks.data.findIndex((b) => b.url === url);
   if (index >= 0) bookmarks.data.splice(index, 1);
-  else bookmarks.data.push({ url, title: wc.getTitle() || url });
+  else bookmarks.data.push({ url, title: wc.getTitle() || url, root: 'bar', folder: [] });
   bookmarks.save();
   push();
 }
@@ -923,6 +931,82 @@ function toggleAssistant() {
   } else openAssistant('');
 }
 
+// ----------------------------------------------------------- suggestions
+
+function engineInfo() {
+  return SEARCH_ENGINES[getSettings().searchEngine] || SEARCH_ENGINES.brave;
+}
+
+function localSuggestions(text) {
+  return suggest.build(String(text || '').slice(0, 300), history.data, bookmarks.data, engineInfo().name);
+}
+
+// The search engine's suggestions. Sends what was typed to that engine,
+// so it can be switched off in Settings; never for addresses.
+async function remoteSuggestions(text) {
+  const t = String(text || '').trim().slice(0, 200);
+  if (!t || !getSettings().searchSuggestions || /^\S+\.\S+$/.test(t) && !/\s/.test(t)) return [];
+  if (remoteSuggest) remoteSuggest.abort();
+  const controller = new AbortController();
+  remoteSuggest = controller;
+  const timer = setTimeout(() => controller.abort(), 1500);
+  try {
+    const res = await net.fetch(engineInfo().suggest + encodeURIComponent(t), {
+      signal: controller.signal, credentials: 'omit', headers: { accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const body = await res.text();
+    if (body.length > 100000) return [];
+    return suggest.parseRemote(t, JSON.parse(body));
+  } catch (_) {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function ensureSuggestView() {
+  if (suggestView) return suggestView;
+  suggestView = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false,
+    },
+  });
+  suggestView.setBackgroundColor('#00000000');
+  suggestView.webContents.on('did-finish-load', () => {
+    suggestView.webContents.send('settings', settingsPayload());
+  });
+  suggestView.webContents.on('will-navigate', (e) => e.preventDefault());
+  suggestView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  suggestView.webContents.loadFile(path.join(__dirname, 'ui', 'suggest.html'));
+  return suggestView;
+}
+
+function showSuggestions(payload) {
+  if (!payload || !Array.isArray(payload.items) || !payload.rect) return;
+  const view = ensureSuggestView();
+  const items = payload.items.slice(0, 10);
+  const scale = uiScale();
+  const r = payload.rect;
+  const rowH = 38;
+  const height = Math.round((items.length * rowH + 14) * scale);
+  view.setBounds({
+    x: Math.max(0, Math.round(Number(r.x) || 0)),
+    y: Math.round(Number(r.y) || 0),
+    width: Math.max(200, Math.round(Number(r.width) || 400)),
+    height,
+  });
+  view.webContents.send('suggest:items', { items, selected: Number(payload.selected), query: String(payload.query || '') });
+  win.contentView.addChildView(view); // on top of the page and the assistant
+  suggestShown = true;
+}
+
+function hideSuggestions() {
+  if (!suggestView || !suggestShown) return;
+  suggestShown = false;
+  try { win.contentView.removeChildView(suggestView); } catch (_) { /* not shown */ }
+}
+
 // ------------------------------------------------------------------ import
 
 const IMPORT_MAX_CSV = 20 * 1024 * 1024;
@@ -937,10 +1021,10 @@ async function importFromBrowser(browserId, profileDir, what) {
 
   if (what && what.bookmarks) {
     try {
-      const have = new Set(bookmarks.data.map((b) => b.url));
-      for (const bm of importer.readBookmarks(path.join(dir, 'Bookmarks'))) {
-        if (!have.has(bm.url)) { bookmarks.data.push(bm); have.add(bm.url); result.bookmarks += 1; }
-      }
+      const merged = bmk.mergeImport(bookmarks.data, importer.readBookmarks(path.join(dir, 'Bookmarks')));
+      bookmarks.data = merged.list;
+      result.bookmarks = merged.added;
+      result.organised = merged.organised;
       bookmarks.save();
     } catch (err) {
       result.errors.push(err.code === 'ENOENT' ? 'No bookmarks were found in that profile.' : 'Bookmarks could not be read.');
@@ -1007,6 +1091,14 @@ function setupIpc() {
     if (['save', 'never', 'dismiss'].includes(choice)) answerPrompt(choice);
   });
   handle('passwords:list', () => vault.list());
+  handle('suggest:local', (text) => localSuggestions(text));
+  handle('suggest:remote', (text) => remoteSuggestions(text));
+  handle('suggest:show', (payload) => showSuggestions(payload));
+  handle('suggest:hide', () => hideSuggestions());
+  handle('suggest:pick', (index) => {
+    if (Number.isInteger(index)) win.webContents.send('suggest:picked', index);
+    hideSuggestions();
+  });
   handle('ai:settings', () => aiSettingsPayload());
   handle('ai:status', () => aiStatus());
   handle('ai:set', (key, value) => {
@@ -1102,14 +1194,26 @@ function setupIpc() {
   });
 
   handle('bookmark:toggle', () => toggleBookmark());
-  handle('bookmarks:more', (start, x, y) => {
-    if (!Number.isInteger(start) || typeof x !== 'number' || typeof y !== 'number') return;
-    const items = bookmarks.data.slice(Math.max(0, start)).filter((b) => isWeb(b.url)).slice(0, 400);
-    if (!items.length) return;
-    Menu.buildFromTemplate(items.map((b) => ({
-      label: (b.title || b.url).slice(0, 70).replace(/&/g, '&&'),
-      click: () => { const t = activeTab(); if (t) t.view.webContents.loadURL(b.url).catch(() => {}); },
-    }))).popup({ window: win, x: Math.round(x), y: Math.round(y) });
+  // A folder on the bookmarks bar (or the » overflow, or Other bookmarks)
+  // opens as a menu, with sub-folders as sub-menus.
+  handle('bookmarks:menu', (spec, x, y) => {
+    if (!spec || typeof spec !== 'object' || typeof x !== 'number' || typeof y !== 'number') return;
+    const root = bmk.ROOTS.includes(spec.root) ? spec.root : null;
+    const folderPath = Array.isArray(spec.path) ? spec.path.map(String).slice(0, 20) : [];
+    if (!root) return;
+    const open = (url) => { const t = activeTab(); if (t) t.view.webContents.loadURL(url).catch(() => {}); };
+    const label = (t) => String(t).slice(0, 70).replace(/&/g, '&&');
+    const build = (r, p, from, depth) => {
+      const items = bmk.entriesFor(bookmarks.data, r, p).slice(Math.max(0, from || 0)).slice(0, 400).map((e) => (e.type === 'folder'
+        ? { label: label(e.name), submenu: depth < 12 ? build(r, e.path, 0, depth + 1) : [] }
+        : { label: label(e.bookmark.title || e.bookmark.url), click: () => open(e.bookmark.url) }));
+      if (r === 'other' && p.length === 0 && depth === 0 && bmk.countIn(bookmarks.data, 'mobile', [])) {
+        items.push({ type: 'separator' }, { label: 'Mobile bookmarks', submenu: build('mobile', [], 0, 1) });
+      }
+      return items.length ? items : [{ label: '(empty)', enabled: false }];
+    };
+    Menu.buildFromTemplate(build(root, folderPath, Number(spec.from) || 0, 0))
+      .popup({ window: win, x: Math.round(x), y: Math.round(y) });
   });
   handle('bookmark:context', (index, x, y) => {
     const b = Number.isInteger(index) && bookmarks.data[index];
@@ -1438,6 +1542,7 @@ cleanUserAgent();
 app.whenReady().then(() => {
   const dir = app.getPath('userData');
   bookmarks = new Store(path.join(dir, 'bookmarks.json'), []);
+  bookmarks.data = bmk.normalize(bookmarks.data);
   history = new Store(path.join(dir, 'history.json'), []);
   downloads = new Store(path.join(dir, 'downloads.json'), []);
   settingsStore = new Store(path.join(dir, 'settings.json'), {});

@@ -66,3 +66,15 @@ main { flex: 1; display: flex; flex-direction: column; align-items: center; just
 
 .foot { display: flex; justify-content: space-between; padding: 0 32px 22px; }
 .foot p { color: rgba(217, 183, 124, 0.85); letter-spacing: 0.34em; }
+
+#sugs { position: absolute; z-index: 3; left: 0; right: 0; top: 58px; margin: 0; padding: 6px; list-style: none;
+  background: rgba(17, 22, 34, 0.94); backdrop-filter: blur(16px); border: 1px solid rgba(246, 243, 235, 0.12);
+  border-radius: 12px; box-shadow: 0 24px 48px rgba(0, 0, 0, 0.4); text-align: left; }
+#sugs[hidden] { display: none; }
+#sugs li { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 8px; cursor: pointer; color: #F6F3EB; font-size: 14px; }
+#sugs li.sel { background: rgba(217, 183, 124, 0.14); box-shadow: inset 2px 0 0 #D9B77C; }
+#sugs li:hover:not(.sel) { background: rgba(246, 243, 235, 0.06); }
+#sugs svg { width: 16px; height: 16px; flex: none; fill: none; stroke: #A4ADBD; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#sugs li.bookmark svg, #sugs li.sel svg { stroke: #D9B77C; }
+#sugs .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sugs .sub { color: #8994A8; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }

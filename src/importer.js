@@ -66,27 +66,32 @@ function findBrowsers(roots = browserRoots()) {
   return found;
 }
 
-// Bookmarks file (JSON). Bookmarks-bar items first, then the rest, flattened.
+// Bookmarks file (JSON), keeping Chrome's layout: each bookmark records its
+// root ('bar' = bookmarks bar, 'other' = Other bookmarks, 'mobile') and the
+// folders it sits in, in Chrome's order.
+const ROOTS = { bookmark_bar: 'bar', other: 'other', synced: 'mobile' };
+
 function readBookmarks(file) {
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   const roots = (data && data.roots) || {};
   const out = [];
   const seen = new Set();
-  const walk = (node) => {
-    if (!node || typeof node !== 'object') return;
+  const walk = (node, root, folder, depth) => {
+    if (!node || typeof node !== 'object' || depth > 20) return;
     if (node.type === 'url') {
       const url = String(node.url || '');
       if (/^https?:\/\//i.test(url) && !seen.has(url)) {
         seen.add(url);
-        out.push({ url, title: String(node.name || url).slice(0, 300) });
+        out.push({ url, title: String(node.name || url).slice(0, 300), root, folder });
       }
+      return;
     }
-    if (Array.isArray(node.children)) node.children.forEach(walk);
+    if (!Array.isArray(node.children)) return;
+    const name = String(node.name || 'Folder').slice(0, 120);
+    const inner = depth === 0 ? folder : [...folder, name];
+    for (const child of node.children) walk(child, root, inner, depth + 1);
   };
-  walk(roots.bookmark_bar);
-  for (const [key, node] of Object.entries(roots)) {
-    if (key !== 'bookmark_bar') walk(node);
-  }
+  for (const key of ['bookmark_bar', 'other', 'synced']) walk(roots[key], ROOTS[key], [], 0);
   return out;
 }
 

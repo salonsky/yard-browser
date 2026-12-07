@@ -6,10 +6,11 @@
 // string can never reach local files or run script.
 
 const SEARCH_ENGINES = {
-  brave: { name: 'Brave Search', url: 'https://search.brave.com/search' },
-  google: { name: 'Google', url: 'https://www.google.com/search' },
-  duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/' },
-  bing: { name: 'Bing', url: 'https://www.bing.com/search' },
+  // suggest: the engine's OpenSearch suggestion address (same as Chromium's).
+  brave: { name: 'Brave Search', url: 'https://search.brave.com/search', suggest: 'https://search.brave.com/api/suggest?q=' },
+  google: { name: 'Google', url: 'https://www.google.com/search', suggest: 'https://suggestqueries.google.com/complete/search?client=firefox&q=' },
+  duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=' },
+  bing: { name: 'Bing', url: 'https://www.bing.com/search', suggest: 'https://www.bing.com/osjson.aspx?query=' },
 };
 
 const DEFAULT_ENGINE = 'brave';
@@ -37,4 +38,10 @@ function resolveInput(raw, engine) {
   return searchUrl(text, engine);
 }
 
-module.exports = { resolveInput, searchUrl, SEARCH_ENGINES, DEFAULT_ENGINE };
+// Whether typed text will be opened as an address rather than searched.
+function looksLikeAddress(raw) {
+  const text = String(raw || '').trim();
+  return !!text && !/^\S+\s/.test(text) && resolveInput(text, 'brave').indexOf('https://search.brave.com/search') !== 0;
+}
+
+module.exports = { looksLikeAddress, resolveInput, searchUrl, SEARCH_ENGINES, DEFAULT_ENGINE };

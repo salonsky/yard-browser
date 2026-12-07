@@ -46,12 +46,14 @@ test('finds Chrome profiles and reads bookmarks bar first, no duplicates', () =>
     other: { children: [{ type: 'url', name: 'Other', url: 'https://other.example/' }] },
     bookmark_bar: { children: [
       { type: 'url', name: 'Bar', url: 'https://bar.example/' },
-      { type: 'folder', children: [{ type: 'url', name: 'Nested', url: 'https://nested.example/' },
+      { type: 'folder', name: 'Folder', children: [{ type: 'url', name: 'Nested', url: 'https://nested.example/' },
         { type: 'url', name: 'JS', url: 'javascript:alert(1)' }] },
       { type: 'url', name: 'Dup', url: 'https://other.example/' },
     ] },
   } }));
-  assert.deepStrictEqual(importer.readBookmarks(file).map((b) => b.title), ['Bar', 'Nested', 'Dup']);
+  const got = importer.readBookmarks(file);
+  assert.deepStrictEqual(got.map((b) => b.title), ['Bar', 'Nested', 'Dup']);
+  assert.deepStrictEqual(got.map((b) => [b.root, b.folder.join('/')]), [['bar', ''], ['bar', 'Folder'], ['bar', '']]);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

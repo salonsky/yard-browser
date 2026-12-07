@@ -46,6 +46,7 @@ $('go').addEventListener('click', async () => {
     if (r.error) { out.textContent = r.error; return; }
     const parts = [];
     if (what.bookmarks) parts.push(`${plural(r.bookmarks, 'bookmark')} added`);
+    if (what.bookmarks && r.organised) parts.push(`${plural(r.organised, 'bookmark')} sorted into folders`);
     if (what.history) parts.push(`${plural(r.history, 'history entry').replace('entrys', 'entries')} added`);
     out.textContent = [parts.join(', ') + '.', ...(r.errors || [])].join(' ');
   } finally {

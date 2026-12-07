@@ -71,6 +71,42 @@ function renderTabs() {
   }
 }
 
+// What sits at the top level of the bookmarks bar, in order: bookmarks and
+// folders (a folder appears where its first bookmark does).
+function barEntries() {
+  const out = [];
+  const folders = new Set();
+  state.bookmarks.forEach((bm, index) => {
+    if ((bm.root || 'bar') !== 'bar' || !/^https?:\/\//i.test(bm.url)) return;
+    const folder = bm.folder || [];
+    if (!folder.length) out.push({ type: 'bookmark', bm, index });
+    else if (!folders.has(folder[0])) { folders.add(folder[0]); out.push({ type: 'folder', name: folder[0] }); }
+  });
+  return out;
+}
+
+const FOLDER_ICON = 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
+
+function folderButton(label, spec, cls) {
+  const btn = document.createElement('button');
+  btn.className = `bm folder ${cls || ''}`.trim();
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', FOLDER_ICON);
+  svg.appendChild(p);
+  const span = document.createElement('span');
+  span.textContent = label;
+  btn.append(svg, span);
+  btn.title = label;
+  btn.addEventListener('click', () => {
+    const r = btn.getBoundingClientRect();
+    window.yard.folderMenu(spec, r.left, r.bottom + 2);
+  });
+  return btn;
+}
+
 function renderBookmarks() {
   bookmarksBar.textContent = '';
   if (!state.bookmarks.length) {
@@ -80,18 +116,23 @@ function renderBookmarks() {
     bookmarksBar.appendChild(hint);
     return;
   }
-  state.bookmarks.forEach((bm, index) => {
-    if (!/^https?:\/\//i.test(bm.url)) return;
-    const btn = document.createElement('button');
-    btn.className = 'bm';
-    btn.textContent = bm.title || bm.url;
-    btn.title = `${bm.title || ''}\n${bm.url}`.trim();
-    btn.dataset.index = String(index);
-    btn.addEventListener('click', () => window.yard.go(bm.url));
-    btn.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      window.yard.bookmarkMenu(index, e.clientX, e.clientY);
-    });
+  barEntries().forEach((entry, pos) => {
+    let btn;
+    if (entry.type === 'folder') {
+      btn = folderButton(entry.name, { root: 'bar', path: [entry.name] });
+    } else {
+      const { bm, index } = entry;
+      btn = document.createElement('button');
+      btn.className = 'bm';
+      btn.textContent = bm.title || bm.url;
+      btn.title = `${bm.title || ''}\n${bm.url}`.trim();
+      btn.addEventListener('click', () => window.yard.go(bm.url));
+      btn.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        window.yard.bookmarkMenu(index, e.clientX, e.clientY);
+      });
+    }
+    btn.dataset.pos = String(pos);
     bookmarksBar.appendChild(btn);
   });
   const more = document.createElement('button');
@@ -99,24 +140,28 @@ function renderBookmarks() {
   more.textContent = '»';
   more.title = 'More bookmarks';
   bookmarksBar.appendChild(more);
+  if (state.bookmarks.some((b) => b.root === 'other' || b.root === 'mobile')) {
+    bookmarksBar.appendChild(folderButton('Other bookmarks', { root: 'other', path: [] }, 'other'));
+  }
   fitBookmarks();
 }
 
-// Bookmarks that don't fit go into the » menu at the end of the bar.
+// Entries that don't fit go into the » menu, before Other bookmarks.
 function fitBookmarks() {
   const more = bookmarksBar.querySelector('.more');
   if (!more) return;
-  const buttons = Array.from(bookmarksBar.querySelectorAll('.bm'));
+  const buttons = Array.from(bookmarksBar.querySelectorAll('.bm:not(.other)'));
   buttons.forEach((b) => { b.hidden = false; });
   more.hidden = true;
-  const limit = bookmarksBar.clientWidth - 40;
+  const other = bookmarksBar.querySelector('.other');
+  const limit = bookmarksBar.clientWidth - 40 - (other ? other.offsetWidth + 8 : 0);
   const first = buttons.findIndex((b) => b.offsetLeft + b.offsetWidth > limit);
   if (first < 0) return;
   buttons.slice(first).forEach((b) => { b.hidden = true; });
   more.hidden = false;
   more.onclick = () => {
     const r = more.getBoundingClientRect();
-    window.yard.moreBookmarks(Number(buttons[first].dataset.index), r.left, r.bottom + 2);
+    window.yard.folderMenu({ root: 'bar', path: [], from: Number(buttons[first].dataset.pos) }, r.left, r.bottom + 2);
   };
 }
 window.addEventListener('resize', fitBookmarks);
@@ -250,17 +295,100 @@ for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
     : window.yard.openPage(btn.dataset.page)));
 }
 
+// ------------------------------------------------ address bar suggestions
+const sug = { items: [], selected: -1, typed: '', shown: false, seq: 0 };
+
+function sugRect() {
+  const r = $('field').getBoundingClientRect();
+  return { x: r.left, y: r.bottom + 4, width: r.width };
+}
+
+function showSug() {
+  if (!sug.items.length || document.activeElement !== address) { hideSug(); return; }
+  sug.shown = true;
+  window.yard.showSuggestions({ items: sug.items, selected: sug.selected, query: sug.typed, rect: sugRect() });
+}
+
+function hideSug() {
+  if (!sug.shown) return;
+  sug.shown = false;
+  window.yard.hideSuggestions();
+}
+
+async function updateSuggestions(allowInline) {
+  const typed = address.value;
+  const seq = ++sug.seq;
+  sug.typed = typed;
+  if (!typed.trim()) { sug.items = []; sug.selected = -1; hideSug(); return; }
+  if (/^\?/.test(typed.trim())) {
+    sug.items = [{ type: 'ai', title: typed.trim().replace(/^\?\s*/, '') || 'Ask the assistant', value: typed.trim(), fill: typed }];
+    sug.selected = 0;
+    showSug();
+    return;
+  }
+  const local = await window.yard.suggestLocal(typed);
+  if (seq !== sug.seq || address.value !== typed) return;
+  let items = local.items;
+  if (allowInline && local.inline && local.inline.toLowerCase().startsWith(typed.toLowerCase())) {
+    address.value = typed + local.inline.slice(typed.length);
+    address.setSelectionRange(typed.length, address.value.length);
+    items = [{ type: 'url', title: local.inline, value: local.inline, fill: local.inline }, ...items.filter((x) => x.type !== 'url' && x.type !== 'search')];
+  }
+  sug.items = items;
+  sug.selected = items.length ? 0 : -1;
+  showSug();
+  const remote = await window.yard.suggestRemote(typed);
+  if (seq !== sug.seq || !remote || !remote.length) return;
+  const seen = new Set(sug.items.map((x) => x.value.toLowerCase()));
+  const extra = remote.filter((x) => !seen.has(x.value.toLowerCase()));
+  // Pages first (after what you typed), then the engine's suggestions.
+  sug.items = [...sug.items.slice(0, 1), ...extra.slice(0, 4), ...sug.items.slice(1)].slice(0, 9);
+  showSug();
+}
+
+function moveSelection(delta) {
+  if (!sug.items.length) return;
+  const n = sug.items.length;
+  sug.selected = sug.selected + delta;
+  if (sug.selected >= n) sug.selected = -1;
+  if (sug.selected < -1) sug.selected = n - 1;
+  address.value = sug.selected >= 0 ? sug.items[sug.selected].fill : sug.typed;
+  showSug();
+}
+
+function openText(text) {
+  hideSug();
+  sug.items = [];
+  window.yard.go(text);
+  address.blur();
+}
+
 address.addEventListener('focus', () => address.select());
+address.addEventListener('input', (e) => {
+  updateSuggestions(/^insert(Text|CompositionText|FromPaste)?$/.test(e.inputType || '') && e.inputType !== 'insertFromPaste');
+});
 address.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    window.yard.go(address.value);
-    address.blur();
+  if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-1); }
+  else if (e.key === 'Enter') {
+    const pick = sug.shown && sug.selected >= 0 ? sug.items[sug.selected] : null;
+    openText(pick ? pick.value : address.value);
   } else if (e.key === 'Escape') {
-    address.value = state.url || '';
-    address.blur();
+    if (sug.shown) { hideSug(); address.value = sug.typed; } else { address.value = state.url || ''; address.blur(); }
   }
 });
-address.addEventListener('blur', () => { address.value = state.url || ''; });
+address.addEventListener('blur', () => {
+  setTimeout(() => {
+    if (document.activeElement === address) return;
+    hideSug();
+    address.value = state.url || '';
+  }, 180);
+});
+window.yard.onSuggestPicked((i) => {
+  const item = sug.items[i];
+  if (item) openText(item.value);
+});
+window.addEventListener('resize', () => { if (sug.shown) showSug(); });
 
 window.yard.onState((s) => { state = s; render(); });
 window.yard.onFocusAddress(focusAddress);

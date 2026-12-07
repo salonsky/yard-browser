@@ -30,7 +30,7 @@ if (location.protocol === 'file:') {
     openMenu: (x, y) => call('menu:open', x, y),
 
     toggleBookmark: () => call('bookmark:toggle'),
-    moreBookmarks: (start, x, y) => call('bookmarks:more', start, x, y),
+    folderMenu: (spec, x, y) => call('bookmarks:menu', spec, x, y),
     bookmarkMenu: (index, x, y) => call('bookmark:context', index, x, y),
     clearBrowsingData: () => call('data:clear'),
     removeBookmark: (url) => call('bookmark:remove', url),
@@ -60,6 +60,13 @@ if (location.protocol === 'file:') {
     getSitePermissions: () => call('permissions:list'),
     resetSitePermissions: (origin) => call('permissions:reset', origin),
 
+    suggestLocal: (text) => call('suggest:local', text),
+    suggestRemote: (text) => call('suggest:remote', text),
+    showSuggestions: (payload) => call('suggest:show', payload),
+    hideSuggestions: () => call('suggest:hide'),
+    pickSuggestion: (index) => call('suggest:pick', index),
+    onSuggestItems: (cb) => ipcRenderer.on('suggest:items', (_e, m) => cb(m)),
+    onSuggestPicked: (cb) => ipcRenderer.on('suggest:picked', (_e, i) => cb(i)),
     getAiSettings: () => call('ai:settings'),
     getAiStatus: () => call('ai:status'),
     setAi: (key, value) => call('ai:set', key, value),

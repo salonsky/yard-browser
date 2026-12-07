@@ -74,9 +74,90 @@ document.getElementById('ai').addEventListener('click', () => {
   q.value = '';
 });
 
-// Typing a website goes straight there; anything else is searched.
+// ---- search box with suggestions as you type
+const qBox = document.getElementById('q');
+const sugList = document.getElementById('sugs');
+const ns = 'http://www.w3.org/2000/svg';
+const SUG_ICONS = {
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
+  history: 'M12 7v5l3 2M12 3a9 9 0 1 0 9 9',
+  bookmark: 'M7 4h10v16l-5-3.5L7 20z',
+};
+const ntSug = { items: [], selected: -1, typed: '', seq: 0 };
+const stripUrl = (u) => String(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
+
+function renderSugs() {
+  sugList.textContent = '';
+  sugList.hidden = !ntSug.items.length;
+  ntSug.items.forEach((item, i) => {
+    const li = document.createElement('li');
+    li.className = `${item.type}${i === ntSug.selected ? ' sel' : ''}`;
+    li.setAttribute('role', 'option');
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', SUG_ICONS[item.type] || SUG_ICONS.search);
+    svg.appendChild(p);
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = item.title;
+    li.append(svg, t);
+    if (item.url) {
+      const sub = document.createElement('span');
+      sub.className = 'sub';
+      sub.textContent = stripUrl(item.url);
+      li.appendChild(sub);
+    }
+    li.addEventListener('mousedown', (e) => { e.preventDefault(); openItem(item.value); });
+    sugList.appendChild(li);
+  });
+}
+
+function openItem(value) {
+  ntSug.items = [];
+  renderSugs();
+  if (value && value.trim()) window.yard.go(value.trim());
+}
+
+qBox.addEventListener('input', async () => {
+  const typed = qBox.value;
+  const seq = ++ntSug.seq;
+  ntSug.typed = typed;
+  ntSug.selected = -1;
+  if (!typed.trim()) { ntSug.items = []; renderSugs(); return; }
+  const local = await window.yard.suggestLocal(typed);
+  if (seq !== ntSug.seq) return;
+  const pages = local.items.filter((x) => x.type === 'history' || x.type === 'bookmark').slice(0, 4);
+  ntSug.items = pages;
+  renderSugs();
+  const remote = await window.yard.suggestRemote(typed);
+  if (seq !== ntSug.seq) return;
+  ntSug.items = [...(remote || []).slice(0, 5), ...pages].slice(0, 8);
+  renderSugs();
+});
+qBox.addEventListener('keydown', (e) => {
+  const n = ntSug.items.length;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (!n) return;
+    e.preventDefault();
+    ntSug.selected += e.key === 'ArrowDown' ? 1 : -1;
+    if (ntSug.selected >= n) ntSug.selected = -1;
+    if (ntSug.selected < -1) ntSug.selected = n - 1;
+    qBox.value = ntSug.selected >= 0 ? ntSug.items[ntSug.selected].fill : ntSug.typed;
+    renderSugs();
+  } else if (e.key === 'Escape' && n) {
+    e.preventDefault();
+    qBox.value = ntSug.typed;
+    ntSug.items = [];
+    renderSugs();
+  }
+});
+qBox.addEventListener('blur', () => { setTimeout(() => { ntSug.items = []; renderSugs(); }, 150); });
+
+// Enter: the highlighted suggestion, or what was typed (a website goes
+// straight there; anything else is searched).
 document.getElementById('search').addEventListener('submit', (e) => {
   e.preventDefault();
-  const q = document.getElementById('q').value.trim();
-  if (q) window.yard.go(q);
+  const pick = ntSug.selected >= 0 ? ntSug.items[ntSug.selected] : null;
+  openItem(pick ? pick.value : qBox.value);
 });

@@ -1,0 +1,13 @@
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font: 13px var(--font-body); color: var(--text); -webkit-font-smoothing: antialiased; user-select: none; }
+.card { list-style: none; margin: 0; padding: 6px; height: 100%; box-sizing: border-box;
+  background: var(--elevated); border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; }
+li { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: 8px; cursor: pointer; }
+li.sel { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+li:hover:not(.sel) { background: var(--hover); }
+svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+li.sel svg, li.bookmark svg, li.ai svg { stroke: var(--accent); }
+.t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.t b { font-weight: 600; color: var(--text); }
+.t span { color: var(--muted); }
+.sub { margin-left: auto; padding-left: 12px; color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; flex-shrink: 1; }

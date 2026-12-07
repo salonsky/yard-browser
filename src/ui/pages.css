@@ -123,3 +123,18 @@ select:focus, .text:focus, .search:focus { border-color: var(--accent); box-shad
 a { color: var(--accent); }
 .grow a { color: var(--text); }
 :focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+
+/* ---- bookmark folders */
+.folder { margin: 0 0 10px; }
+.folder > summary { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); cursor: pointer; list-style: none; font-weight: 600; }
+.folder > summary::-webkit-details-marker { display: none; }
+.folder > summary::after { content: ''; margin-left: 4px; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform 0.15s var(--ease); }
+.folder[open] > summary::after { transform: rotate(45deg); }
+.folder > summary:hover { border-color: var(--line-strong); }
+.folder .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder .count { color: var(--muted); font-weight: 400; font-size: 12px; }
+.folder .ico { width: 17px; height: 17px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
+.folder > .list { margin: 6px 0 0 18px; }
+.folder.top > summary { font-size: 15px; }
+.list li.sub { display: block; padding: 6px 0 0; border: 0; }
+.list li.sub .folder { margin: 0; }
