@@ -113,6 +113,24 @@
       </div>
     </div>
 
+    <h2 class="h2">Secure connections</h2>
+    <div class="card">
+      <div class="row">
+        <div><div class="label">HTTPS-only mode</div><div class="hint">Always open sites with encryption. If a site can't do that, Yard warns you before opening it.</div></div>
+        <label class="switch"><input type="checkbox" id="httpsOnly"><span></span></label>
+      </div>
+      <div class="row">
+        <div><div class="label">Encrypted DNS</div><div class="hint">Hides which sites you look up from your network. "Automatic" uses your internet provider's encrypted service when it has one.</div></div>
+        <select id="secureDns">
+          <option value="automatic">Automatic</option>
+          <option value="cloudflare">Always: Cloudflare (1.1.1.1)</option>
+          <option value="google">Always: Google</option>
+          <option value="quad9">Always: Quad9</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
+    </div>
+
     <h2 class="h2">Site permissions</h2>
     <p class="sub small">Sites you have allowed or blocked from using your camera, microphone, location or notifications.</p>
     <p class="empty" id="perm-empty">No sites yet. When a site asks, Yard shows a bar under the address bar.</p>

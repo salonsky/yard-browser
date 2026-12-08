@@ -193,6 +193,12 @@ function render() {
   $('zoom-pct').textContent = `${state.zoom || 100}%`;
   $('zoom').classList.toggle('changed', (state.zoom || 100) !== 100);
   if (document.activeElement !== address) address.value = state.url || '';
+  const sec = $('sec');
+  const editing = document.activeElement === address;
+  sec.hidden = editing || !state.security;
+  sec.className = state.security || '';
+  sec.title = state.security === 'secure' ? 'Connection is secure (encrypted)' : 'Not secure: this site is not encrypted';
+  $('field').classList.toggle('has-sec', !sec.hidden);
 
   for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
     btn.classList.toggle('active', btn.dataset.page === 'assistant' ? !!state.assistantOpen : btn.dataset.page === state.page);
@@ -363,7 +369,7 @@ function openText(text) {
   address.blur();
 }
 
-address.addEventListener('focus', () => address.select());
+address.addEventListener('focus', () => { address.select(); $('sec').hidden = true; $('field').classList.remove('has-sec'); });
 address.addEventListener('input', (e) => {
   updateSuggestions(/^insert(Text|CompositionText|FromPaste)?$/.test(e.inputType || '') && e.inputType !== 'insertFromPaste');
 });
@@ -382,6 +388,7 @@ address.addEventListener('blur', () => {
     if (document.activeElement === address) return;
     hideSug();
     address.value = state.url || '';
+    render();
   }, 180);
 });
 window.yard.onSuggestPicked((i) => {

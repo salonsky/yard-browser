@@ -28,6 +28,8 @@ function render(payload) {
   $('compactSidebar').checked = values.compactSidebar;
   $('savePasswords').checked = values.savePasswords;
   $('searchSuggestions').checked = values.searchSuggestions;
+  $('httpsOnly').checked = values.httpsOnly;
+  $('secureDns').value = values.secureDns;
   $('defaultZoom').value = String(values.defaultZoom);
   $('uiScale').value = String(values.uiScale);
   $('weather').checked = values.weather;
@@ -39,11 +41,12 @@ function render(payload) {
 for (const id of ['theme', 'searchEngine', 'city']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.value));
 }
+$('secureDns').addEventListener('change', (e) => window.yard.setSetting('secureDns', e.target.value));
 $('uiScale').addEventListener('change', (e) => window.yard.setSetting('uiScale', Number(e.target.value)));
 $('defaultZoom').addEventListener('change', (e) => window.yard.setSetting('defaultZoom', Number(e.target.value)));
 $('open-passwords').addEventListener('click', () => window.yard.openPage('passwords'));
 $('open-import').addEventListener('click', () => window.yard.openPage('import'));
-for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions']) {
+for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions', 'httpsOnly']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.checked));
 }
 

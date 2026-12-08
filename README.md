@@ -14,6 +14,7 @@ Built on Chromium through Electron, so every website works.
 - Screen sharing for video meetings, with a picker for the whole screen or one window
 - AI assistant with your own key (Gemini, ChatGPT or Claude): a side panel (sidebar ✨ or Ctrl+Shift+A) to summarise the page you're on, write Instagram captions and customer replies, or ask anything; also the ✨ in the new-tab search box, or start the address bar with `?`. Keys are encrypted with the operating system's protection and only used in the main process; page text is sent only when you ask about a page
 - Suggestions while typing in the address bar and the start-page search: matching pages from history and bookmarks, inline completion of sites you visit, and the search engine's own suggestions (can be turned off)
+- Secure connections: HTTPS-only mode (http sites are opened over https; a clear warning page if a site can't do that, with a per-session choice to continue), a certificate-error page with no bypass, a padlock or "Not secure" label in the address bar, and encrypted DNS (automatic, or always via Cloudflare, Google or Quad9)
 - Light and dark themes (toggle at the bottom of the sidebar)
 - New-tab page with a Caribbean sunset, clock, weather (Open-Meteo, can be turned off) and business shortcuts
 - Bookmarks (star button or Ctrl+D) keep Chrome's folders: folders on the bookmarks bar open as menus, Other bookmarks at the right, and the Bookmarks page is a folder tree with search; optional bookmarks bar, history (Ctrl+H) and downloads (Ctrl+J)

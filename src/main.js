@@ -35,6 +35,7 @@ const PAGES = {
   bookmarks: 'bookmarks.html',
   downloads: 'downloads.html',
   extensions: 'extensions.html',
+  insecure: 'insecure.html',
   settings: 'settings.html',
   passwords: 'passwords.html',
   import: 'import.html',
@@ -45,6 +46,7 @@ const PAGE_TITLES = {
   bookmarks: 'Bookmarks',
   downloads: 'Downloads',
   extensions: 'Extensions',
+  insecure: 'Not secure',
   settings: 'Settings',
   passwords: 'Passwords',
   import: 'Import',
@@ -67,6 +69,8 @@ const DEFAULT_SETTINGS = {
   savePasswords: true,
   uiScale: 100,
   searchSuggestions: true,
+  httpsOnly: true,
+  secureDns: 'automatic',
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -115,7 +119,9 @@ function validSetting(key, value) {
     case 'bookmarksBar':
     case 'compactSidebar':
     case 'savePasswords':
-    case 'searchSuggestions': return typeof value === 'boolean';
+    case 'searchSuggestions':
+    case 'httpsOnly': return typeof value === 'boolean';
+    case 'secureDns': return Object.prototype.hasOwnProperty.call(DNS_PROVIDERS, value);
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
@@ -192,6 +198,7 @@ function broadcastSettings() {
 
 function applySettings() {
   nativeTheme.themeSource = getSettings().theme;
+  applySecureDns();
   for (const tab of tabs) applyZoom(tab.view.webContents);
   updateOverlay();
   layout();
@@ -229,6 +236,7 @@ function snapshot() {
     page: pageNameOf(rawUrl),
     chromeHeight: chromeHeightCss(),
     sidebarWidth: sidebarWidthCss(),
+    security: /^https:/i.test(url) ? 'secure' : (/^http:/i.test(url) ? 'insecure' : ''),
     assistantOpen,
     passwordPrompt: active && active.pwPrompt
       ? { host: hostOf(active.pwPrompt.origin), username: active.pwPrompt.username, mode: active.pwPrompt.mode }
@@ -378,6 +386,7 @@ function wire(tab) {
     push();
   });
   wc.on('zoom-changed', (_e, direction) => { if (tab === activeTab()) zoom(direction === 'in' ? 1 : -1); });
+  wireConnectionErrors(wc);
   wc.on('did-start-navigation', (details) => {
     // Web pages without their own background should be white, not Yard's dark.
     if (details.isMainFrame && !details.isSameDocument) {
@@ -598,6 +607,86 @@ function zoom(dir) {
   else zoomStore.data[host] = next;
   zoomStore.save();
   push();
+}
+
+// ------------------------------------------------------- secure connections
+
+// Encrypted DNS. 'automatic' upgrades to encrypted DNS when your own
+// network's DNS provider supports it; the named providers always encrypt.
+const DNS_PROVIDERS = {
+  automatic: null,
+  cloudflare: ['https://cloudflare-dns.com/dns-query'],
+  google: ['https://dns.google/dns-query'],
+  quad9: ['https://dns.quad9.net/dns-query'],
+  off: null,
+};
+
+function applySecureDns() {
+  const choice = getSettings().secureDns;
+  try {
+    if (choice === 'off') app.configureHostResolver({ secureDnsMode: 'off' });
+    else if (choice === 'automatic') app.configureHostResolver({ secureDnsMode: 'automatic' });
+    else app.configureHostResolver({ secureDnsMode: 'secure', secureDnsServers: DNS_PROVIDERS[choice] });
+  } catch (_) { /* resolver settings are best-effort */ }
+}
+
+const isLocalHost = (host) => /^(localhost|127(\.\d+){3}|\[::1\]|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/i.test(host)
+  || /\.(local|lan|home|internal)$/i.test(host);
+
+// Sites the person chose to open without encryption, for this session only.
+const insecureAllowed = new Set();
+// webContents id -> { from: original http URL, to: https URL, time }
+const upgrades = new Map();
+
+// HTTPS-only: a page asked for over http is tried over https first.
+function httpsUpgrade(details) {
+  if (details.resourceType !== 'mainFrame' || !getSettings().httpsOnly) return null;
+  let u;
+  try { u = new URL(details.url); } catch (_) { return null; }
+  if (u.protocol !== 'http:' || isLocalHost(u.hostname) || insecureAllowed.has(u.host)) return null;
+  const prev = upgrades.get(details.webContentsId);
+  // The secure address sent us straight back to http: it has no working https.
+  if (prev && prev.from === details.url && Date.now() - prev.time < 8000) {
+    upgrades.delete(details.webContentsId);
+    return { insecure: details.url };
+  }
+  u.protocol = 'https:';
+  const entry = { from: details.url, to: u.href, time: Date.now() };
+  upgrades.set(details.webContentsId, entry);
+  // A site that never answers securely: stop waiting and explain.
+  const wc = details.webContents;
+  setTimeout(() => {
+    if (upgrades.get(details.webContentsId) !== entry || !wc || wc.isDestroyed()) return;
+    upgrades.delete(details.webContentsId);
+    wc.stop();
+    showInsecurePage(wc, entry.from, 'nohttps');
+  }, 6000);
+  return { redirectURL: u.href };
+}
+
+function showInsecurePage(wc, url, kind) {
+  const page = new URL(pageUrl('insecure'));
+  page.searchParams.set('u', url);
+  page.searchParams.set('k', kind);
+  wc.loadURL(page.href).catch(() => {});
+}
+
+function wireConnectionErrors(wc) {
+  const onFail = (_e, code, _desc, url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // -3: navigation replaced, not an error
+    const up = upgrades.get(wc.id);
+    if (up && up.to.split('#')[0] === String(url).split('#')[0]) {
+      upgrades.delete(wc.id);
+      showInsecurePage(wc, up.from, 'nohttps');
+      return;
+    }
+    // -200 to -299: certificate problems. Never allowed through.
+    if (code <= -200 && code > -300 && isWeb(url)) showInsecurePage(wc, url, 'cert');
+  };
+  // Connection errors arrive as provisional-load failures, others as load failures.
+  wc.on('did-fail-provisional-load', onFail);
+  wc.on('did-fail-load', onFail);
+  wc.on('did-navigate', () => upgrades.delete(wc.id));
 }
 
 // ------------------------------------------------------------ passwords
@@ -1091,6 +1180,14 @@ function setupIpc() {
     if (['save', 'never', 'dismiss'].includes(choice)) answerPrompt(choice);
   });
   handle('passwords:list', () => vault.list());
+  handle('insecure:continue', (url) => {
+    let u;
+    try { u = new URL(String(url)); } catch (_) { return; }
+    if (u.protocol !== 'http:') return;
+    insecureAllowed.add(u.host);
+    const t = activeTab();
+    if (t) t.view.webContents.loadURL(u.href).catch(() => {});
+  });
   handle('suggest:local', (text) => localSuggestions(text));
   handle('suggest:remote', (text) => remoteSuggestions(text));
   handle('suggest:show', (payload) => showSuggestions(payload));
@@ -1433,6 +1530,14 @@ function hardenSession() {
 
   // Ad and tracker blocking.
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    const up = httpsUpgrade(details);
+    if (up && up.redirectURL) { callback({ redirectURL: up.redirectURL }); return; }
+    if (up && up.insecure) {
+      callback({ cancel: true });
+      const wc = details.webContents || (details.webContentsId && require('electron').webContents.fromId(details.webContentsId));
+      if (wc && !wc.isDestroyed()) showInsecurePage(wc, up.insecure, 'nohttps');
+      return;
+    }
     if (details.resourceType !== 'mainFrame') {
       try {
         if (isBlockedHost(new URL(details.url).hostname)) {
@@ -1564,6 +1669,7 @@ app.whenReady().then(() => {
   });
 
   hardenSession();
+  applySecureDns();
   setupDownloads();
   setupIpc();
   setupPasswordIpc();

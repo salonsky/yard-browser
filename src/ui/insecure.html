@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+  <title>Not secure</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body>
+  <main class="warn-page">
+    <svg viewBox="0 0 24 24" class="shield" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v5M12 16.5v.5"/></svg>
+    <h1 id="title">This site doesn't offer a secure connection</h1>
+    <p class="sub" id="text"></p>
+    <p class="host" id="host"></p>
+    <div class="actions-row">
+      <button class="btn primary" id="back">Go back</button>
+      <button class="btn" id="go" hidden>Continue anyway (not secure)</button>
+    </div>
+    <p class="fine" id="fine"></p>
+  </main>
+  <script src="theme.js"></script>
+  <script src="insecure.js"></script>
+</body>
+</html>

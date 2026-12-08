@@ -60,6 +60,7 @@ if (location.protocol === 'file:') {
     getSitePermissions: () => call('permissions:list'),
     resetSitePermissions: (origin) => call('permissions:reset', origin),
 
+    continueInsecure: (url) => call('insecure:continue', url),
     suggestLocal: (text) => call('suggest:local', text),
     suggestRemote: (text) => call('suggest:remote', text),
     showSuggestions: (payload) => call('suggest:show', payload),

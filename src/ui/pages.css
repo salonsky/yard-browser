@@ -138,3 +138,11 @@ a { color: var(--accent); }
 .folder.top > summary { font-size: 15px; }
 .list li.sub { display: block; padding: 6px 0 0; border: 0; }
 .list li.sub .folder { margin: 0; }
+
+/* ---- not-secure page */
+.warn-page { max-width: 620px; padding-top: 12vh; }
+.warn-page .shield { width: 46px; height: 46px; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.warn-page h1 { margin: 18px 0 10px; font-size: 26px; }
+.warn-page .host { margin: 0 0 22px; font-weight: 600; color: var(--text); user-select: text; }
+.actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.warn-page .fine { margin-top: 20px; color: var(--muted); font-size: 12.5px; }
