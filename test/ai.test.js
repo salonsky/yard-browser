@@ -73,3 +73,60 @@ test('system prompt carries the business note', () => {
   assert.match(ai.systemPrompt('Haircuts by Stetson, Arima'), /Haircuts by Stetson, Arima/);
   assert.doesNotMatch(ai.systemPrompt(''), /About the person/);
 });
+
+test('Yard Answer: real steps, sources, text and citations from each provider', async () => {
+  const cases = {
+    anthropic: [
+      { type: 'message_start' },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: "I'll search." } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: { type: 'server_tool_use', id: 's1', name: 'web_search' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"query":"best cl' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: 'ippers"}' } },
+      { type: 'content_block_stop', index: 1 },
+      { type: 'content_block_start', index: 2, content_block: { type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://a.tt/x', title: 'A' }, { type: 'web_search_result', url: 'https://b.tt/', title: 'B' }] } },
+      { type: 'content_block_stop', index: 2 },
+      { type: 'content_block_start', index: 3, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 3, delta: { type: 'citations_delta', citation: { type: 'web_search_result_location', url: 'https://a.tt/x', title: 'A' } } },
+      { type: 'content_block_delta', index: 3, delta: { type: 'text_delta', text: 'Wahl is popular.' } },
+      { type: 'content_block_stop', index: 3 },
+      { type: 'message_stop' },
+    ],
+    openai: [
+      { type: 'response.created' },
+      { type: 'response.web_search_call.in_progress' },
+      { type: 'response.output_item.done', item: { type: 'web_search_call', action: { type: 'search', query: 'best clippers', sources: [{ url: 'https://a.tt/x', title: 'A' }] } } },
+      { type: 'response.output_text.delta', delta: 'Wahl is popular.' },
+      { type: 'response.output_text.annotation.added', annotation: { type: 'url_citation', url: 'https://a.tt/x', title: 'A' } },
+      { type: 'response.completed' },
+    ],
+    gemini: [
+      { candidates: [{ content: { parts: [{ text: 'Wahl is popular.' }] } }] },
+      { candidates: [{ content: { parts: [] }, groundingMetadata: { webSearchQueries: ['best clippers'], groundingChunks: [{ web: { uri: 'https://a.tt/x', title: 'A' } }] } }] },
+    ],
+  };
+  for (const [provider, events] of Object.entries(cases)) {
+    let sent;
+    const fetchFn = async (url, opts) => { sent = { url, body: JSON.parse(opts.body) }; return sseResponse(events, 11); };
+    const got = [];
+    await ai.streamSearchAnswer({
+      provider, key: 'k', model: 'm', system: 'sys', question: 'best clippers',
+      location: { country: 'TT', city: 'Arima' }, onEvent: (e) => got.push(e), fetchFn,
+    });
+    const text = got.filter((e) => e.type === 'text').map((e) => e.text).join('');
+    const lastReset = got.map((e) => e.type).lastIndexOf('reset');
+    const after = got.slice(lastReset + 1).filter((e) => e.type === 'text').map((e) => e.text).join('');
+    assert.strictEqual(after, 'Wahl is popular.', provider);
+    assert.ok(text.endsWith('Wahl is popular.'));
+    assert.ok(got.some((e) => e.type === 'step' && e.query === 'best clippers'), `${provider} query step`);
+    assert.ok(got.some((e) => e.type === 'sources' && e.list[0].url === 'https://a.tt/x'), `${provider} sources`);
+    assert.ok(got.some((e) => e.type === 'cite' && e.url === 'https://a.tt/x'), `${provider} cite`);
+    if (provider === 'anthropic') {
+      assert.strictEqual(sent.body.tools[0].type, 'web_search_20250305');
+      assert.deepStrictEqual(sent.body.tools[0].user_location, { type: 'approximate', country: 'TT', city: 'Arima' });
+    }
+    if (provider === 'openai') { assert.match(sent.url, /\/v1\/responses$/); assert.strictEqual(sent.body.tools[0].type, 'web_search'); }
+    if (provider === 'gemini') assert.deepStrictEqual(sent.body.tools, [{ google_search: {} }]);
+  }
+});

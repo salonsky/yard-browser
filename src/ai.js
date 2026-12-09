@@ -152,6 +152,137 @@ async function streamChat({
   return total;
 }
 
+// ------------------------------------------------------------ Yard Answer
+// A short answer with sources, using the provider's own web search on the
+// person's own key. onEvent receives, as they really happen:
+//   { type: 'step', stage: 'searching', query? }   a web search started
+//   { type: 'sources', list: [{ url, title }] }     pages found
+//   { type: 'reset' }                               drop text written before a search
+//   { type: 'text', text }                          answer text
+//   { type: 'cite', url, title }                    a source for the text just written
+async function streamSearchAnswer({
+  provider, key, model, system, question, location, onEvent, signal, fetchFn,
+  base = PROVIDERS[provider].base, maxTokens = 900,
+}) {
+  let url;
+  let payload;
+  if (provider === 'anthropic') {
+    url = `${base}/v1/messages`;
+    const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: 3 };
+    if (location) tool.user_location = { type: 'approximate', ...location };
+    payload = { model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: question }], tools: [tool], stream: true };
+  } else if (provider === 'openai') {
+    url = `${base}/v1/responses`;
+    const tool = { type: 'web_search' };
+    if (location) tool.user_location = { type: 'approximate', ...location };
+    payload = {
+      model, instructions: system, input: question, tools: [tool], stream: true,
+      include: ['web_search_call.action.sources'], max_output_tokens: maxTokens * 4,
+    };
+  } else {
+    url = `${base}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+    payload = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts: [{ text: question }] }],
+      tools: [{ google_search: {} }],
+    };
+    onEvent({ type: 'step', stage: 'searching' });
+  }
+  const res = await fetchFn(url, {
+    method: 'POST', headers: headersFor(provider, key), body: JSON.stringify(payload), signal,
+  });
+  if (!res.ok) throw new AiError(explain(res.status, await res.text()), res.status);
+
+  const blocks = new Map(); // anthropic: index -> { type, json, cites: [] }
+  let sawText = false;
+  let geminiSources = null;
+  await readSse(res.body, (data) => {
+    if (data === '[DONE]') return;
+    let j;
+    try { j = JSON.parse(data); } catch (_) { return; }
+    if (provider === 'anthropic') {
+      if (j.type === 'error') throw new AiError(explain(500, JSON.stringify(j)), 500);
+      if (j.type === 'content_block_start') {
+        const b = j.content_block || {};
+        blocks.set(j.index, { type: b.type, json: '', cites: [] });
+        if (b.type === 'server_tool_use') {
+          if (sawText) onEvent({ type: 'reset' });
+          sawText = false;
+          onEvent({ type: 'step', stage: 'searching' });
+        } else if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) {
+          onEvent({ type: 'sources', list: b.content.filter((r) => r && r.url).map((r) => ({ url: r.url, title: r.title || r.url })) });
+        }
+      } else if (j.type === 'content_block_delta') {
+        const blk = blocks.get(j.index);
+        const d = j.delta || {};
+        if (d.type === 'text_delta' && d.text) { sawText = true; onEvent({ type: 'text', text: d.text }); }
+        else if (d.type === 'input_json_delta' && blk) blk.json += d.partial_json || '';
+        else if (d.type === 'citations_delta' && blk && d.citation && d.citation.url) blk.cites.push(d.citation);
+      } else if (j.type === 'content_block_stop') {
+        const blk = blocks.get(j.index);
+        if (blk && blk.type === 'server_tool_use') {
+          let q = '';
+          try { q = JSON.parse(blk.json || '{}').query || ''; } catch (_) { /* partial */ }
+          if (q) onEvent({ type: 'step', stage: 'searching', query: q });
+        } else if (blk && blk.type === 'text') {
+          const seen = new Set();
+          for (const c of blk.cites) {
+            if (seen.has(c.url)) continue;
+            seen.add(c.url);
+            onEvent({ type: 'cite', url: c.url, title: c.title || c.url });
+          }
+        }
+      }
+    } else if (provider === 'openai') {
+      if (j.type === 'error' || j.type === 'response.failed') {
+        throw new AiError(explain(500, JSON.stringify(j.error || (j.response && j.response.error) || j)), 500);
+      }
+      if (j.type === 'response.web_search_call.in_progress' || j.type === 'response.web_search_call.searching') {
+        onEvent({ type: 'step', stage: 'searching' });
+      } else if (j.type === 'response.output_item.done' && j.item && j.item.type === 'web_search_call') {
+        const action = j.item.action || {};
+        const q = action.query || (Array.isArray(action.queries) && action.queries[0]) || '';
+        if (q) onEvent({ type: 'step', stage: 'searching', query: q });
+        if (Array.isArray(action.sources) && action.sources.length) {
+          onEvent({ type: 'sources', list: action.sources.filter((x) => x && x.url).map((x) => ({ url: x.url, title: x.title || x.url })) });
+        }
+      } else if (j.type === 'response.output_text.delta' && j.delta) {
+        onEvent({ type: 'text', text: j.delta });
+      } else if (j.type === 'response.output_text.annotation.added' && j.annotation && j.annotation.type === 'url_citation') {
+        onEvent({ type: 'cite', url: j.annotation.url, title: j.annotation.title || j.annotation.url });
+      }
+    } else {
+      const cand = j.candidates && j.candidates[0];
+      const parts = (cand && cand.content && cand.content.parts) || [];
+      const text = parts.filter((p) => !p.thought).map((p) => p.text || '').join('');
+      if (text) onEvent({ type: 'text', text });
+      const gm = cand && cand.groundingMetadata;
+      if (gm) {
+        if (Array.isArray(gm.webSearchQueries) && gm.webSearchQueries[0] && !geminiSources) {
+          onEvent({ type: 'step', stage: 'searching', query: gm.webSearchQueries[0] });
+        }
+        if (Array.isArray(gm.groundingChunks)) {
+          geminiSources = gm.groundingChunks.filter((c) => c.web && c.web.uri).map((c) => ({ url: c.web.uri, title: c.web.title || c.web.uri }));
+        }
+      }
+    }
+  });
+  if (geminiSources && geminiSources.length) {
+    onEvent({ type: 'sources', list: geminiSources });
+    for (const s of geminiSources.slice(0, 5)) onEvent({ type: 'cite', url: s.url, title: s.title });
+  }
+}
+
+function answerPrompt(aboutBusiness) {
+  return [
+    systemPrompt(aboutBusiness),
+    'You are answering a search typed into Yard\'s search box. Search the web when the answer could be current or local.',
+    'Answer directly. Do not say that you will search or what you searched. Start with the answer itself.',
+    'Keep it short: 2 to 4 sentences, then at most 4 short bullet points if they truly help. Use plain text with "- " for bullets and **bold** sparingly. No headings, no tables.',
+    'If the sources disagree or are unclear, say so in one sentence.',
+  ].join('\n');
+}
+
 function systemPrompt(aboutBusiness) {
   const lines = [
     'You are the assistant built into Yard Browser, a web browser for Caribbean small businesses.',
@@ -165,4 +296,6 @@ function systemPrompt(aboutBusiness) {
   return lines.join('\n');
 }
 
-module.exports = { PROVIDERS, AiError, listModels, streamChat, systemPrompt, preferModel, readSse };
+module.exports = {
+  PROVIDERS, AiError, listModels, streamChat, streamSearchAnswer, answerPrompt, systemPrompt, preferModel, readSse,
+};

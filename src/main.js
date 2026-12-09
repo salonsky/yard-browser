@@ -2,7 +2,7 @@
 
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, Menu, clipboard, nativeTheme, shell,
-  safeStorage, dialog, desktopCapturer, net,
+  safeStorage, dialog, desktopCapturer, net, nativeImage,
 } = require('electron');
 const os = require('os');
 const fs = require('fs');
@@ -22,6 +22,8 @@ const { ThreatList, LIST_URL: THREAT_LIST_URL } = require('./safety');
 const exporter = require('./exporter');
 const addr = require('./addresses');
 const chromeSession = require('./chromeSession');
+const instant = require('./instant');
+const favicons = require('./favicons');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
@@ -82,6 +84,7 @@ const DEFAULT_SETTINGS = {
   sleepTabs: true,
   safeBrowsing: true,
   importOffered: false,
+  aiAnswers: 'questions',
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -119,6 +122,10 @@ let searchOverlayReady = false;
 let searchMode = 'results';
 let typingRows = 0;
 let typingCloseTimer = null;
+let typingCard = null; // instant answer card shown above the suggestions
+let answerRun = null; // { id, controller } for the Yard Answer being written
+let answerHeight = 0; // height of the answer area, reported by the window
+let answerSeq = 0;
 let searchPending = []; // messages for the overlay before it has loaded
 let suggestView = null; // drop-down under the address bar
 let suggestShown = false;
@@ -163,6 +170,7 @@ function validSetting(key, value) {
     case 'safeBrowsing':
     case 'importOffered': return typeof value === 'boolean';
     case 'secureDns': return Object.prototype.hasOwnProperty.call(DNS_PROVIDERS, value);
+    case 'aiAnswers': return ['questions', 'always', 'button', 'off'].includes(value);
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
@@ -441,6 +449,8 @@ function wire(tab) {
   });
   wc.on('page-favicon-updated', (_e, icons) => {
     tab.favicon = icons && icons[0] ? icons[0] : '';
+    const h = hostKey(wc.getURL());
+    if (!tab.private && h && tab.favicon && bookmarkHosts().has(h)) queueIcon(h, tab.favicon, true);
     push();
   });
   wc.on('did-start-loading', push);
@@ -967,7 +977,10 @@ function toggleBookmark() {
   if (!isWeb(url)) return;
   const index = bookmarks.data.findIndex((b) => b.url === url);
   if (index >= 0) bookmarks.data.splice(index, 1);
-  else bookmarks.data.push({ url, title: wc.getTitle() || url, root: 'bar', folder: [] });
+  else {
+    bookmarks.data.push({ url, title: wc.getTitle() || url, root: 'bar', folder: [] });
+    queueIcon(hostKey(url), tab.favicon, true);
+  }
   bookmarks.save();
   push();
 }
@@ -1482,14 +1495,19 @@ function searchGeometry() {
   // While typing, the window is just big enough for the suggestions; it
   // grows to full size when the results come.
   const ph = searchMode === 'typing'
-    ? Math.min(full, SEARCH_HEADER + SEARCH_FOOTER + 20 + Math.max(1, typingRows) * 46)
+    ? Math.min(full, SEARCH_HEADER + SEARCH_FOOTER + 20 + Math.max(1, typingRows) * 46 + (typingCard ? 92 : 0))
     : full;
   const px = Math.round((a.w - pw) / 2);
   const py = 24;
   return {
     area: a,
     panel: { x: px, y: py, w: pw, h: ph },
-    results: { x: a.x + px + 1, y: a.y + py + SEARCH_HEADER, width: pw - 2, height: Math.max(80, ph - SEARCH_HEADER - SEARCH_FOOTER) },
+    results: {
+      x: a.x + px + 1,
+      y: a.y + py + SEARCH_HEADER + answerHeight,
+      width: pw - 2,
+      height: Math.max(80, ph - SEARCH_HEADER - SEARCH_FOOTER - answerHeight),
+    },
   };
 }
 
@@ -1602,13 +1620,156 @@ function typeSearch(payload) {
   typingRows = items.length;
   searchOpen = true;
   layoutSearch();
+  const query = String(payload.query || '');
   toOverlay('search:typing', {
-    query: String(payload.query || ''), items, selected: Number(payload.selected), engine: engine.name, first,
+    query, items, selected: Number(payload.selected), engine: engine.name, first,
   });
+  updateCard(query);
   if (first) {
     captureBehind().then((snap) => { if (snap && searchOpen) toOverlay('search:snapshot', snap); });
     push();
   }
+}
+
+// ---- instant answers while typing
+
+const rateCache = new Map(); // base currency -> { at, rates, updated }
+async function rates(base) {
+  const hit = rateCache.get(base);
+  if (hit && Date.now() - hit.at < 6 * 3600 * 1000) return hit;
+  const res = await net.fetch(`https://open.er-api.com/v6/latest/${base}`);
+  if (!res.ok) throw new Error('rates');
+  const j = await res.json();
+  if (j.result !== 'success' || !j.rates) throw new Error('rates');
+  const out = { at: Date.now(), rates: j.rates, updated: j.time_last_update_utc || '' };
+  rateCache.set(base, out);
+  return out;
+}
+
+const weatherCache = new Map();
+async function weatherNow(city) {
+  const hit = weatherCache.get(city.id);
+  if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.data;
+  const res = await net.fetch(`https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}`
+    + '&current=temperature_2m,weather_code,apparent_temperature,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto');
+  if (!res.ok) throw new Error('weather');
+  const data = await res.json();
+  weatherCache.set(city.id, { at: Date.now(), data });
+  return data;
+}
+
+async function cardFor(query) {
+  const d = instant.detect(query, CITIES);
+  if (!d) return null;
+  if (d.kind === 'calc') {
+    return { kind: 'calc', title: d.value.toLocaleString('en-US', { maximumFractionDigits: 10 }), sub: `${d.expr} =` };
+  }
+  if (d.kind === 'currency') {
+    const r = await rates(d.from);
+    const rate = r.rates[d.to];
+    if (!rate) return null;
+    const day = r.updated ? new Date(r.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
+    return {
+      kind: 'currency',
+      title: instant.money(d.to, d.amount * rate),
+      sub: `${instant.money(d.from, d.amount)} in ${instant.NAMES[d.to]} · 1 ${d.from} = ${rate.toFixed(4)} ${d.to}${day ? ` · rates of ${day}` : ''}`,
+      note: 'Rates by ExchangeRate-API. Banks and cambios charge their own rate.',
+      link: 'https://www.exchangerate-api.com',
+    };
+  }
+  if (d.kind === 'weather') {
+    const city = d.city || CITIES.find((c) => c.id === getSettings().city) || CITIES[0];
+    const w = await weatherNow(city);
+    const c = w.current || {};
+    const day = w.daily || {};
+    const rain = day.precipitation_probability_max && day.precipitation_probability_max[0];
+    return {
+      kind: 'weather',
+      title: `${Math.round(c.temperature_2m)}° · ${instant.weatherWords(c.weather_code)}`,
+      sub: `${city.name} · feels like ${Math.round(c.apparent_temperature)}° · high ${Math.round(day.temperature_2m_max[0])}°, low ${Math.round(day.temperature_2m_min[0])}°${rain != null ? ` · ${rain}% chance of rain today` : ''}`,
+      note: 'Weather from Open-Meteo.',
+    };
+  }
+  if (d.kind === 'bible') {
+    return { kind: 'bible', title: d.ref, sub: 'Read and study it in Berean, beside this page', action: 'berean' };
+  }
+  if (d.kind === 'booking') {
+    return { kind: 'booking', title: 'Book with AISmartBooking', sub: 'Open your booking page and see open times', link: 'https://aismartbooking.com' };
+  }
+  return null;
+}
+
+let cardSeq = 0;
+function updateCard(query) {
+  const seq = ++cardSeq;
+  cardFor(query).then((card) => {
+    if (seq !== cardSeq || !searchOpen || searchMode !== 'typing') return;
+    const had = !!typingCard;
+    typingCard = card;
+    if (had !== !!card) layoutSearch();
+    toOverlay('search:card', card);
+  }).catch(() => {
+    if (seq !== cardSeq || !typingCard) return;
+    typingCard = null;
+    layoutSearch();
+    toOverlay('search:card', null);
+  });
+}
+
+// ---- Yard Answer
+
+function answerLocation() {
+  const city = CITIES.find((c) => c.id === getSettings().city);
+  const country = { 'port-of-spain': 'TT', arima: 'TT', 'san-fernando': 'TT', scarborough: 'TT', bridgetown: 'BB', castries: 'LC', georgetown: 'GY', kingston: 'JM' }[city && city.id];
+  return country ? { city: city.name, country } : { country: 'TT' };
+}
+
+function stopAnswer() {
+  if (answerRun) { try { answerRun.controller.abort(); } catch (_) { /* done */ } }
+  answerRun = null;
+}
+
+async function runAnswer(query) {
+  stopAnswer();
+  const d = aiData();
+  const key = aiKey(d.provider);
+  const model = d.models[d.provider];
+  const id = ++answerSeq;
+  const send = (msg) => { if (answerRun && answerRun.id === id) toOverlay('answer:event', { id, ...msg }); };
+  if (!key || !model) return;
+  const controller = new AbortController();
+  answerRun = { id, controller };
+  send({ type: 'start', provider: ai.PROVIDERS[d.provider].name.replace(/ \(.*\)$/, '') });
+  try {
+    await ai.streamSearchAnswer({
+      provider: d.provider, key, model, system: ai.answerPrompt(d.about), question: query,
+      location: answerLocation(), signal: controller.signal, fetchFn: net.fetch,
+      onEvent: (e) => {
+        if (e.type === 'cite' || e.type === 'sources') {
+          const keep = (x) => isWeb(x.url);
+          if (e.type === 'cite' && !keep(e)) return;
+          if (e.type === 'sources') e = { ...e, list: e.list.filter(keep).slice(0, 8) };
+        }
+        send(e);
+      },
+    });
+    send({ type: 'done' });
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      send({ type: 'error', text: err instanceof ai.AiError ? err.message : 'Couldn’t reach the AI service. Check your internet connection.' });
+    }
+  } finally {
+    if (answerRun && answerRun.id === id) answerRun = null;
+  }
+}
+
+// Whether this search gets a Yard Answer straight away, or a button.
+function answerPlan(query) {
+  const mode = getSettings().aiAnswers;
+  if (mode === 'off') return 'off';
+  if (!aiReady()) return 'setup';
+  if (mode === 'always' || (mode === 'questions' && instant.isQuestion(query))) return 'auto';
+  return 'button';
 }
 
 async function openSearch(query) {
@@ -1632,13 +1793,19 @@ async function openSearch(query) {
   // A soft, blurred picture of the page behind the window.
   const snapshot = searchOpen ? '' : await captureBehind();
   searchMode = 'results';
+  typingCard = null;
+  cardSeq += 1;
+  stopAnswer();
+  const plan = answerPlan(q);
+  answerHeight = plan === 'off' ? 0 : answerHeight;
   if (searchResults.shown) {
     searchResults.shown = false;
     try { win.contentView.removeChildView(searchResults.view); } catch (_) { /* hidden */ }
   }
   searchOpen = true;
   layoutSearch();
-  toOverlay('search:open', { query: q, engine: engine.name, snapshot });
+  toOverlay('search:open', { query: q, engine: engine.name, snapshot, answer: plan });
+  if (plan === 'auto') runAnswer(q);
   searchResults.view.webContents.loadURL(url).catch(() => {});
   setTimeout(() => {
     if (searchOpen && searchMode === 'results' && searchResults && !searchResults.shown && searchState.url === url) {
@@ -1652,6 +1819,9 @@ async function openSearch(query) {
 
 function closeSearch(focusTab = true) {
   clearTimeout(typingCloseTimer);
+  stopAnswer();
+  typingCard = null;
+  cardSeq += 1;
   if (!searchOpen) return;
   searchOpen = false;
   searchMode = 'results';
@@ -1820,6 +1990,8 @@ async function importFromBrowser(browserId, profileDir, what) {
       result.bookmarks = merged.added;
       result.organised = merged.organised;
       bookmarks.save();
+      await importChromeIcons(dir);
+      queueBookmarkIcons();
     } catch (err) {
       result.errors.push(err.code === 'ENOENT' ? 'No bookmarks were found in that profile.' : 'Bookmarks could not be read.');
     }
@@ -1880,6 +2052,162 @@ async function importFromBrowser(browserId, profileDir, what) {
   }
   push();
   return result;
+}
+
+// ------------------------------------------------------------ site icons
+// Bookmarks show each site's icon, like Chrome. Icons come from Chrome's
+// own icon file on import, from pages as they are visited, or are fetched
+// once from the site (its /favicon.ico or the icon its home page names).
+
+let favStore = null; // host -> { d: 32px PNG data URL } or { fail: time }
+const favMenuCache = new Map();
+let favChangedTimer = null;
+const favQueue = [];
+const favQueued = new Set();
+let favActive = 0;
+
+const hostKey = (url) => { try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch (_) { return ''; } };
+
+function iconFromBuffer(buf) {
+  let img = null;
+  try {
+    const ico = favicons.decodeIco(buf);
+    if (ico && ico.png) img = nativeImage.createFromBuffer(ico.png);
+    else if (ico && ico.bgra) img = nativeImage.createFromBitmap(ico.bgra, { width: ico.width, height: ico.height });
+    else img = nativeImage.createFromBuffer(buf);
+  } catch (_) { img = null; }
+  if (!img || img.isEmpty()) return null;
+  const { width } = img.getSize();
+  if (width < 8) return null;
+  return img.resize({ width: 32, height: 32, quality: 'best' }).toDataURL();
+}
+
+function saveIcon(host, dataUrl) {
+  if (!host || !favStore) return;
+  favStore.data[host] = dataUrl ? { d: dataUrl } : { fail: Date.now() };
+  favStore.save();
+  favMenuCache.delete(host);
+  clearTimeout(favChangedTimer);
+  favChangedTimer = setTimeout(() => sendToUi('favicons-changed'), 400);
+}
+
+async function fetchBytes(url, max = 400 * 1024) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await net.fetch(url, { signal: ctrl.signal, redirect: 'follow' });
+    if (!res.ok) return null;
+    const type = res.headers.get('content-type') || '';
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > max) return null;
+    return { buf, type };
+  } catch (_) { return null; } finally { clearTimeout(timer); }
+}
+
+async function findIcon(host, hint) {
+  const tries = [];
+  if (hint && isWeb(hint)) tries.push(hint);
+  tries.push(`https://${host}/favicon.ico`);
+  for (const u of tries) {
+    const r = await fetchBytes(u);
+    if (r && !/html|svg/i.test(r.type)) { const d = iconFromBuffer(r.buf); if (d) return d; }
+  }
+  for (const page of [`https://${host}/`, `https://www.${host}/`]) {
+    const r = await fetchBytes(page, 2 * 1024 * 1024);
+    if (!r || !/html/i.test(r.type)) continue;
+    const link = favicons.iconLinkFromHtml(r.buf.toString('utf8'), page);
+    if (!link) continue;
+    const img = await fetchBytes(link);
+    if (img) { const d = iconFromBuffer(img.buf); if (d) return d; }
+  }
+  return null;
+}
+
+function queueIcon(host, hint, front) {
+  if (!host || favQueued.has(host)) return;
+  const have = favStore && favStore.data[host];
+  if (have && (have.d || Date.now() - (have.fail || 0) < 7 * 24 * 3600 * 1000)) return;
+  favQueued.add(host);
+  (front ? favQueue.unshift : favQueue.push).call(favQueue, { host, hint });
+  pumpIcons();
+}
+
+function pumpIcons() {
+  while (favActive < 3 && favQueue.length) {
+    const { host, hint } = favQueue.shift();
+    favActive += 1;
+    findIcon(host, hint)
+      .then((d) => saveIcon(host, d))
+      .catch(() => saveIcon(host, null))
+      .finally(() => { favActive -= 1; favQueued.delete(host); pumpIcons(); });
+  }
+}
+
+function queueBookmarkIcons() {
+  for (const b of bookmarks.data) if (isWeb(b.url)) queueIcon(hostKey(b.url));
+}
+
+const bookmarkHosts = () => new Set(bookmarks.data.filter((b) => isWeb(b.url)).map((b) => hostKey(b.url)));
+
+// Icons from Chrome's own "Favicons" database, for the imported bookmarks.
+async function importChromeIcons(profileDir) {
+  const tmp = path.join(os.tmpdir(), `yard-favicons-${process.pid}-${Date.now()}.db`);
+  let added = 0;
+  try {
+    fs.copyFileSync(path.join(profileDir, 'Favicons'), tmp);
+    const SQL = await importer.loadSql();
+    const db = new SQL.Database(fs.readFileSync(tmp));
+    try {
+      const want = bookmarkHosts();
+      const best = new Map();
+      const r = db.exec('SELECT m.page_url, b.image_data, b.width FROM icon_mapping m JOIN favicon_bitmaps b ON b.icon_id = m.icon_id');
+      for (const [pageUrl, data, width] of (r[0] ? r[0].values : [])) {
+        const host = hostKey(pageUrl);
+        if (!want.has(host) || !data) continue;
+        const score = Math.abs(Number(width) - 32);
+        const cur = best.get(host);
+        if (!cur || score < cur.score) best.set(host, { score, data });
+      }
+      for (const [host, { data }] of best) {
+        const d = iconFromBuffer(Buffer.from(data));
+        if (d) { favStore.data[host] = { d }; favMenuCache.delete(host); added += 1; }
+      }
+      favStore.save();
+      sendToUi('favicons-changed');
+    } finally { db.close(); }
+  } catch (_) { /* no icon file: they'll be fetched instead */ } finally {
+    fs.rm(tmp, { force: true }, () => {});
+  }
+  return added;
+}
+
+const fileIcon = (name) => {
+  const img = nativeImage.createEmpty();
+  img.addRepresentation({ scaleFactor: 1, buffer: fs.readFileSync(path.join(__dirname, 'ui', 'brand', `${name}-16.png`)) });
+  img.addRepresentation({ scaleFactor: 2, buffer: fs.readFileSync(path.join(__dirname, 'ui', 'brand', `${name}-32.png`)) });
+  return img;
+};
+let folderIcon = null;
+let globeIcon = null;
+
+function menuIconFor(url) {
+  const host = hostKey(url);
+  const have = favStore && favStore.data[host];
+  if (!have || !have.d) {
+    if (!globeIcon) globeIcon = fileIcon('globe');
+    return globeIcon;
+  }
+  if (favMenuCache.has(host)) return favMenuCache.get(host);
+  const big = nativeImage.createFromDataURL(have.d);
+  const img = nativeImage.createEmpty();
+  img.addRepresentation({ scaleFactor: 1, buffer: big.resize({ width: 16, height: 16, quality: 'best' }).toPNG() });
+  img.addRepresentation({ scaleFactor: 2, buffer: big.toPNG() });
+  favMenuCache.set(host, img);
+  return img;
+}
+function menuFolderIcon() {
+  if (!folderIcon) folderIcon = fileIcon('folder');
+  return folderIcon;
 }
 
 // ---------------------------------------------------- address filling
@@ -2088,6 +2416,19 @@ function setupIpc() {
   handle('assistant:toggle', () => toggleAssistant());
   handle('berean:toggle', () => toggleBerean());
   handle('search:close', () => closeSearch());
+  handle('search:answer-height', (h) => {
+    const v = Math.max(0, Math.min(2000, Math.round(Number(h) || 0)));
+    if (v === answerHeight) return;
+    answerHeight = v;
+    if (searchOpen && searchMode === 'results') layoutSearch();
+  });
+  handle('search:ask', () => { if (searchOpen && searchState.query && aiReady()) runAnswer(searchState.query); });
+  handle('search:open-result', (url, background) => { if (typeof url === 'string' && isWeb(url)) chooseResult(url, !!background); });
+  handle('search:card-action', (what) => {
+    if (what === 'berean') { closeSearch(false); if (!bereanOpen) toggleBerean(); return; }
+    if (what === 'ai-settings') { closeSearch(false); openPage('settings'); return; }
+    if (typeof what === 'string' && isWeb(what)) chooseResult(what, false);
+  });
   // Typing in the start page's search box carries on in the address bar.
   handle('address:type', (text) => {
     if (typeof text !== 'string' || !win) return;
@@ -2163,6 +2504,12 @@ function setupIpc() {
   });
 
   handle('bookmark:toggle', () => toggleBookmark());
+  handle('favicons:get', () => {
+    const out = {};
+    if (!favStore) return out;
+    for (const h of bookmarkHosts()) { const v = favStore.data[h]; if (v && v.d) out[h] = v.d; }
+    return out;
+  });
   // A folder on the bookmarks bar (or the » overflow, or Other bookmarks)
   // opens as a menu, with sub-folders as sub-menus.
   handle('bookmarks:menu', (spec, x, y) => {
@@ -2174,10 +2521,10 @@ function setupIpc() {
     const label = (t) => String(t).slice(0, 70).replace(/&/g, '&&');
     const build = (r, p, from, depth) => {
       const items = bmk.entriesFor(bookmarks.data, r, p).slice(Math.max(0, from || 0)).slice(0, 400).map((e) => (e.type === 'folder'
-        ? { label: label(e.name), submenu: depth < 12 ? build(r, e.path, 0, depth + 1) : [] }
-        : { label: label(e.bookmark.title || e.bookmark.url), click: () => open(e.bookmark.url) }));
+        ? { label: label(e.name), icon: menuFolderIcon(), submenu: depth < 12 ? build(r, e.path, 0, depth + 1) : [] }
+        : { label: label(e.bookmark.title || e.bookmark.url), icon: menuIconFor(e.bookmark.url), click: () => open(e.bookmark.url) }));
       if (r === 'other' && p.length === 0 && depth === 0 && bmk.countIn(bookmarks.data, 'mobile', [])) {
-        items.push({ type: 'separator' }, { label: 'Mobile bookmarks', submenu: build('mobile', [], 0, 1) });
+        items.push({ type: 'separator' }, { label: 'Mobile bookmarks', icon: menuFolderIcon(), submenu: build('mobile', [], 0, 1) });
       }
       return items.length ? items : [{ label: '(empty)', enabled: false }];
     };
@@ -2562,6 +2909,7 @@ app.whenReady().then(() => {
   zoomStore = new Store(path.join(dir, 'zoom.json'), {});
   sessionStore = new Store(path.join(dir, 'session.json'), { tabs: [], active: 0 });
   addressStore = new Store(path.join(dir, 'addresses.json'), []);
+  favStore = new Store(path.join(dir, 'favicons.json'), {});
   // People who already brought their bookmarks over don't need the offer.
   if (bookmarks.data.length && !settingsStore.data.importOffered) {
     settingsStore.data.importOffered = true;
@@ -2589,12 +2937,13 @@ app.whenReady().then(() => {
   else if (startUrl) createTab(startUrl);
   setInterval(sleepIdleTabs, Math.min(60 * 1000, SLEEP_AFTER_MS));
   setTimeout(updateThreats, 15 * 1000);
+  setTimeout(queueBookmarkIcons, 8 * 1000);
   setInterval(updateThreats, 3 * 3600 * 1000);
   initUpdates();
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

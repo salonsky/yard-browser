@@ -110,6 +110,14 @@ function folderButton(label, spec, cls) {
   return btn;
 }
 
+let favIcons = {};
+const hostKey = (url) => { try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch (_) { return ''; } };
+function loadFavicons() {
+  window.yard.getFavicons().then((m) => { favIcons = m || {}; if (state) renderBookmarks(); }).catch(() => {});
+}
+window.yard.onFaviconsChanged(loadFavicons);
+loadFavicons();
+
 function renderBookmarks() {
   bookmarksBar.textContent = '';
   if (!state.bookmarks.length) {
@@ -127,7 +135,18 @@ function renderBookmarks() {
       const { bm, index } = entry;
       btn = document.createElement('button');
       btn.className = 'bm';
-      btn.textContent = bm.title || bm.url;
+      const icon = favIcons[hostKey(bm.url)];
+      if (icon) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = icon;
+        btn.appendChild(img);
+      } else {
+        btn.insertAdjacentHTML('beforeend', '<svg class="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>');
+      }
+      const span = document.createElement('span');
+      span.textContent = bm.title || bm.url;
+      btn.appendChild(span);
       btn.title = `${bm.title || ''}\n${bm.url}`.trim();
       btn.addEventListener('click', () => window.yard.go(bm.url));
       btn.addEventListener('contextmenu', (e) => {

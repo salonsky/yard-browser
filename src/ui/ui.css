@@ -472,3 +472,8 @@ body.finding #findbar { display: flex; }
 #private-badge svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 body.private #private-badge { display: inline-flex; }
 [data-theme='light'] #private-badge { color: #5B4BC4; background: rgba(91, 75, 196, .1); }
+/* Site icons on the bookmarks bar */
+#bookmarks .bm:not(.folder):not(.more) { display: inline-flex; align-items: center; gap: 6px; }
+#bookmarks .bm img { width: 16px; height: 16px; flex: none; border-radius: 3px; }
+#bookmarks .bm .globe { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; }
+#bookmarks .bm span { overflow: hidden; text-overflow: ellipsis; }

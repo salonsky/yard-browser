@@ -23,9 +23,29 @@
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </header>
+    <section id="answer" aria-live="polite" hidden>
+      <div class="ans-top">
+        <div id="orb" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="ans-step"><span class="ans-label">Yard Answer</span><span id="step"></span></div>
+        <div id="found" aria-hidden="true"></div>
+      </div>
+      <div id="ans-text"></div>
+      <div id="ans-foot">
+        <div id="ans-sources"></div>
+        <div class="ans-row">
+          <span class="ans-fine">AI can make mistakes. Check the sources.</span>
+          <button id="ans-more" class="link" hidden>Show more</button>
+        </div>
+      </div>
+      <button id="ans-ask" class="ask" hidden>✦ Get an AI answer with sources</button>
+      <p id="ans-setup" class="ans-setup" hidden>✦ Want a quick AI answer with sources at the top of your searches? <a href="#" id="ans-setup-go">Add your AI key in Settings</a></p>
+    </section>
     <div id="body">
       <div id="loading"><div class="glow"></div><div class="watermark">Y</div><p id="status">Searching…</p></div>
-      <ul id="sugs" role="listbox" aria-label="Suggestions"></ul>
+      <div id="typing">
+        <button id="card" hidden><span class="card-icon" id="card-icon"></span><span class="card-txt"><b id="card-title"></b><span id="card-sub"></span><small id="card-note"></small></span></button>
+        <ul id="sugs" role="listbox" aria-label="Suggestions"></ul>
+      </div>
     </div>
     <footer><span class="when-results">Results from <b id="engine">your search engine</b> · Pick one to open it full-size · Ctrl+click opens a new tab · Esc closes</span><span class="when-typing">↑ ↓ to choose · Enter to search <b id="engine2">your search engine</b> · Esc closes</span></footer>
   </section>

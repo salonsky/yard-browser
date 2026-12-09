@@ -11,6 +11,8 @@
     Object.assign(p.style, { left: `${g.panel.x}px`, top: `${g.panel.y}px`, width: `${g.panel.w}px`, height: `${g.panel.h}px` });
     p.querySelector('header').style.height = `${g.header}px`;
     p.querySelector('footer').style.height = `${g.footer}px`;
+    panelH = g.panel.h;
+    if (typeof reportHeight === 'function' && !root.classList.contains('typing')) reportHeight();
   });
 
   const ns = 'http://www.w3.org/2000/svg';
@@ -51,7 +53,9 @@
     $('q').readOnly = true;
     $('engine').textContent = m.engine;
     $('engine2').textContent = m.engine;
+    if (!ans.hidden) { ans.hidden = true; root.classList.remove('thinking'); }
     if (m.first) {
+      $('card').hidden = true;
       $('snap').classList.remove('on');
       root.classList.remove('ready', 'closing', 'loading', 'settled', 'open');
       root.classList.add('typing');
@@ -90,13 +94,220 @@
     root.classList.remove('open', 'closing', 'loading', 'ready', 'typing', 'settled');
     $('snap').classList.remove('on');
     $('sugs').textContent = '';
+    $('card').hidden = true;
+    ans.hidden = true;
+    root.classList.remove('thinking');
   });
+
+
+  // ---------------------------------------------------------- instant card
+  const CARD_ICONS = {
+    calc: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/></svg>',
+    currency: '<svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>',
+    weather: '<svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 11a3.5 3.5 0 0 0 1 7z"/></svg>',
+    bible: '<svg viewBox="0 0 24 24"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M12 6.5v6M9.5 8.8h5"/></svg>',
+    booking: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  };
+  let cardAction = '';
+  window.yard.onSearchCard((c) => {
+    const el = $('card');
+    if (!c) { el.hidden = true; return; }
+    $('card-icon').innerHTML = CARD_ICONS[c.kind] || '';
+    $('card-title').textContent = c.title;
+    $('card-sub').textContent = c.sub || '';
+    $('card-note').textContent = c.note || '';
+    cardAction = c.action || c.link || '';
+    el.hidden = false;
+  });
+  $('card').addEventListener('mousedown', (e) => { e.preventDefault(); if (cardAction) window.yard.cardAction(cardAction); });
+
+  // ----------------------------------------------------------- Yard Answer
+  const ans = $('answer');
+  let panelH = 600;
+  let expanded = false;
+  let run = 0;
+  let text = '';
+  let sources = []; // cited, in order: { url, title }
+  let found = []; // pages the search turned up
+  let stage = '';
+
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return u; } };
+  const COLORS = ['#D9B77C', '#8FC7A8', '#9CB6F0', '#E7A38B', '#C5A6E8', '#E3D07A', '#86C9D6', '#F0A6C0'];
+  const colorFor = (u) => { let h = 0; for (const ch of host(u)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+  const badge = (u) => { const b = document.createElement('b'); b.textContent = host(u).charAt(0).toUpperCase(); b.style.background = colorFor(u); return b; };
+
+  function sourceNo(url, title) {
+    let i = sources.findIndex((s) => s.url === url);
+    if (i < 0) { sources.push({ url, title: title || url }); i = sources.length - 1; }
+    return i + 1;
+  }
+
+  function reportHeight() {
+    ans.style.maxHeight = `${Math.round(panelH * (expanded ? 0.72 : 0.42))}px`;
+    window.yard.setAnswerHeight(ans.hidden ? 0 : ans.offsetHeight);
+  }
+  new ResizeObserver(reportHeight).observe(ans);
+
+  function setStep(words) {
+    const s = $('step');
+    if (s.textContent === words) return;
+    s.textContent = words;
+    s.classList.remove('swap');
+    void s.offsetWidth;
+    s.classList.add('swap');
+  }
+
+  // Plain text with **bold**, "- " bullets, [[n]] source numbers and
+  // markdown links (OpenAI writes its sources inline as links).
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function inline(line) {
+    let h = esc(line);
+    h = h.replace(/\(?\s*\[([^\]]{1,120})\]\((https?:\/\/[^)\s]+)\)\s*\)?/g, (_m, _label, url) => {
+      const raw = url.replace(/&amp;/g, '&');
+      return `<button class="cite" data-u="${encodeURIComponent(raw)}">${sourceNo(raw)}</button>`;
+    });
+    h = h.replace(/\[\[(\d+)\]\]/g, (_m, n) => {
+      const s = sources[Number(n) - 1];
+      return s ? `<button class="cite" data-u="${encodeURIComponent(s.url)}">${n}</button>` : '';
+    });
+    return h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  }
+  function render() {
+    const out = [];
+    let list = null;
+    for (const raw of text.split(/\n/)) {
+      const line = raw.trimEnd();
+      const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
+      if (bullet) { if (!list) { list = []; out.push(list); } list.push(bullet[1]); continue; }
+      list = null;
+      if (line.trim()) out.push(line);
+    }
+    $('ans-text').innerHTML = out.map((x) => (Array.isArray(x)
+      ? `<ul>${x.map((li) => `<li>${inline(li)}</li>`).join('')}</ul>`
+      : `<p>${inline(x)}</p>`)).join('');
+    requestAnimationFrame(() => {
+      const t = $('ans-text');
+      $('ans-more').hidden = expanded || ans.scrollHeight <= ans.clientHeight + 2;
+      void t;
+    });
+  }
+
+  function renderSources() {
+    const box = $('ans-sources');
+    box.textContent = '';
+    const list = sources.length ? sources : found.slice(0, 5);
+    list.forEach((s, i) => {
+      const b = document.createElement('button');
+      b.className = 'src';
+      b.dataset.u = encodeURIComponent(s.url);
+      b.title = s.url;
+      b.style.animationDelay = `${i * 0.05}s`;
+      const label = document.createElement('span');
+      label.textContent = `${sources.length ? `${i + 1}. ` : ''}${s.title && s.title !== s.url ? s.title : host(s.url)}`;
+      b.append(badge(s.url), label);
+      box.appendChild(b);
+    });
+  }
+
+  function resetAnswer(plan) {
+    run += 1;
+    text = '';
+    sources = [];
+    found = [];
+    expanded = false;
+    stage = '';
+    $('ans-text').textContent = '';
+    $('ans-sources').textContent = '';
+    $('found').textContent = '';
+    $('found').classList.remove('gone');
+    $('step').textContent = '';
+    ans.className = '';
+    root.classList.remove('thinking');
+    $('ans-ask').hidden = plan !== 'button';
+    $('ans-setup').hidden = plan !== 'setup';
+    ans.querySelector('.ans-top').hidden = plan === 'button' || plan === 'setup';
+    ans.hidden = !plan || plan === 'off';
+    reportHeight();
+  }
+
+  window.yard.onAnswerEvent((e) => {
+    if (e.type === 'start') {
+      resetAnswer('auto');
+      ans.classList.add('working');
+      root.classList.add('thinking');
+      stage = 'asking';
+      setStep(`Asking ${e.provider}…`);
+      return;
+    }
+    if (e.type === 'step' && e.stage === 'searching') {
+      ans.classList.remove('writing');
+      ans.classList.add('searching');
+      $('found').classList.remove('gone');
+      stage = 'searching';
+      setStep(e.query ? `Searching the web for “${e.query}”` : 'Searching the web…');
+    } else if (e.type === 'sources') {
+      const box = $('found');
+      for (const s of e.list) {
+        if (found.some((f) => f.url === s.url)) continue;
+        found.push(s);
+        if (box.children.length < 6) { const b = badge(s.url); b.title = host(s.url); b.style.animationDelay = `${box.children.length * 0.08}s`; box.appendChild(b); }
+      }
+      stage = 'reading';
+      setStep(`Reading ${found.length} ${found.length === 1 ? 'page' : 'pages'}…`);
+    } else if (e.type === 'reset') {
+      text = '';
+      render();
+    } else if (e.type === 'text') {
+      text += e.text;
+      // A short line before any search is usually "I'll look that up";
+      // hold it back until it is clearly the answer itself.
+      if (stage === 'asking' && text.length < 160) return;
+      if (stage !== 'writing') {
+        stage = 'writing';
+        ans.classList.remove('searching');
+        ans.classList.add('writing');
+        setStep(found.length ? `Writing from ${found.length} ${found.length === 1 ? 'source' : 'sources'}…` : 'Writing…');
+        const box = $('found');
+        // Each badge flies into the orb.
+        [...box.children].forEach((b, i) => { b.style.setProperty('--fly', `${-(i + 1) * 26 - 300}px`); b.style.animationDelay = `${i * 0.06}s`; });
+        box.classList.add('gone');
+      }
+      render();
+    } else if (e.type === 'cite') {
+      const n = sourceNo(e.url, e.title);
+      if (!new RegExp(`\\[\\[${n}\\]\\]\\s*$`).test(text)) text = text.replace(/\s*$/, (ws) => `[[${n}]]${ws}`);
+      render();
+    } else if (e.type === 'done') {
+      ans.classList.remove('working', 'searching', 'writing');
+      ans.classList.add('answered');
+      root.classList.remove('thinking');
+      const n = sources.length || found.length;
+      setStep(n ? `Answered from ${n} ${n === 1 ? 'source' : 'sources'}` : 'Answered');
+      if (!text.trim()) { setStep('No answer this time. The results are below.'); }
+      render();
+      renderSources();
+    } else if (e.type === 'error') {
+      ans.classList.remove('working', 'searching', 'writing');
+      ans.classList.add('err');
+      root.classList.remove('thinking');
+      setStep(e.text);
+    }
+  });
+
+  ans.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-u]');
+    if (t) { e.preventDefault(); window.yard.openResult(decodeURIComponent(t.dataset.u), e.ctrlKey || e.metaKey); }
+  });
+  $('ans-more').addEventListener('click', () => { expanded = true; $('ans-more').hidden = true; ans.style.overflowY = 'auto'; reportHeight(); });
+  $('ans-ask').addEventListener('click', () => { $('ans-ask').hidden = true; window.yard.askAnswer(); });
+  $('ans-setup-go').addEventListener('click', (e) => { e.preventDefault(); window.yard.cardAction('ai-settings'); });
 
   window.yard.onSearchSnapshot((src) => { $('snap').src = src; $('snap').classList.add('on'); });
 
   window.yard.onSearchOpen((m) => {
     current = m.query;
     root.classList.remove('typing', 'settled');
+    resetAnswer(m.answer);
     $('q').readOnly = false;
     $('engine2').textContent = m.engine;
     $('q').value = m.query;
