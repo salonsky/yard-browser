@@ -1494,8 +1494,12 @@ function aiKey(provider) {
   try { return safeStorage.decryptString(Buffer.from(enc, 'base64')); } catch (_) { return ''; }
 }
 
-const aiCanStore = () => safeStorage.isEncryptionAvailable()
+// Whether the system's protected storage (Windows DPAPI, Mac Keychain,
+// Linux keyring) can be used; checked once at start.
+let encryptionReady = false;
+const canEncrypt = () => encryptionReady
   && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text');
+const aiCanStore = () => canEncrypt();
 
 function aiSettingsPayload() {
   const d = aiData();
@@ -3152,7 +3156,12 @@ function cleanUserAgent() {
 }
 cleanUserAgent();
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  try {
+    encryptionReady = typeof safeStorage.isAsyncEncryptionAvailable === 'function'
+      ? await safeStorage.isAsyncEncryptionAvailable()
+      : safeStorage.isEncryptionAvailable();
+  } catch (_) { encryptionReady = false; }
   const dir = app.getPath('userData');
   bookmarks = new Store(path.join(dir, 'bookmarks.json'), []);
   bookmarks.data = bmk.normalize(bookmarks.data);
@@ -3162,8 +3171,7 @@ app.whenReady().then(() => {
   aiStore = new Store(path.join(dir, 'ai.json'), { ...AI_DEFAULTS });
   sitePerms = new perms.SitePermissions(new Store(path.join(dir, 'permissions.json'), {}));
   vault = new Vault(new Store(path.join(dir, 'passwords.json'), { entries: [], never: [] }), {
-    available: () => safeStorage.isEncryptionAvailable()
-      && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text'),
+    available: () => canEncrypt(),
     encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
     decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')),
   });
