@@ -18,6 +18,8 @@ const perms = require('./permissions');
 const ai = require('./ai');
 const bmk = require('./bookmarks');
 const suggest = require('./suggest');
+const { ThreatList, LIST_URL: THREAT_LIST_URL } = require('./safety');
+const exporter = require('./exporter');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
@@ -72,6 +74,10 @@ const DEFAULT_SETTINGS = {
   httpsOnly: true,
   secureDns: 'automatic',
   searchWindow: true,
+  restoreTabs: true,
+  sleepTabs: true,
+  safeBrowsing: true,
+  importOffered: false,
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -114,6 +120,14 @@ const tabs = [];
 let activeId = null;
 let nextId = 1;
 let fullscreenTabId = null;
+const PRIVATE_PARTITION = 'yard-private'; // in memory only, never written to disk
+const SLEEP_AFTER_MS = Number(process.env.YARD_SLEEP_AFTER_MS) || 30 * 60 * 1000;
+const closedTabs = []; // recently closed tabs, newest last
+let sessionStore = null;
+let sessionLocked = false; // set while the window closes, so the saved tabs stay
+let sessionTimer = null;
+const threats = new ThreatList();
+const dangerAllowed = new Set(); // hosts opened anyway after the warning, this run only
 let downloadCounter = 0;
 
 if (!app.requestSingleInstanceLock()) {
@@ -133,7 +147,11 @@ function validSetting(key, value) {
     case 'savePasswords':
     case 'searchSuggestions':
     case 'httpsOnly':
-    case 'searchWindow': return typeof value === 'boolean';
+    case 'searchWindow':
+    case 'restoreTabs':
+    case 'sleepTabs':
+    case 'safeBrowsing':
+    case 'importOffered': return typeof value === 'boolean';
     case 'secureDns': return Object.prototype.hasOwnProperty.call(DNS_PROVIDERS, value);
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
@@ -178,7 +196,8 @@ function chromeHeightCss() {
   const active = activeTab();
   return TITLEBAR_H + TOOLBAR_H + (getSettings().bookmarksBar ? BAR_H : 0)
     + (active && active.pwPrompt ? PROMPT_H : 0)
-    + (active && (active.permPrompt || active.sharePrompt) ? PROMPT_H : 0);
+    + (active && (active.permPrompt || active.sharePrompt) ? PROMPT_H : 0)
+    + (active && active.find ? PROMPT_H : 0);
 }
 
 function chromeHeight() {
@@ -200,8 +219,9 @@ function updateOverlay() {
 function broadcastSettings() {
   const payload = settingsPayload();
   for (const tab of tabs) {
+    if (!isLive(tab)) continue;
     const wc = tab.view.webContents;
-    if (!wc.isDestroyed() && isInternal(wc.getURL())) wc.send('settings', payload);
+    if (isInternal(wc.getURL())) wc.send('settings', payload);
   }
   if (assistant && !assistant.view.webContents.isDestroyed()) {
     assistant.view.webContents.send('settings', payload);
@@ -212,7 +232,7 @@ function broadcastSettings() {
 function applySettings() {
   nativeTheme.themeSource = getSettings().theme;
   applySecureDns();
-  for (const tab of tabs) applyZoom(tab.view.webContents);
+  for (const tab of tabs) if (isLive(tab)) applyZoom(tab.view.webContents);
   updateOverlay();
   layout();
   push();
@@ -230,10 +250,17 @@ function setSetting(key, value) {
 
 const activeTab = () => tabs.find((t) => t.id === activeId) || null;
 
+// A sleeping tab has no page loaded (its view was closed to free memory).
+const isLive = (t) => !t.sleep && t.view && !t.view.webContents.isDestroyed();
+const tabUrl = (t) => (t.sleep ? t.sleep.url : (isLive(t) ? t.view.webContents.getURL() : ''));
+
 function tabTitle(tab) {
+  if (tab.sleep) return tab.sleep.title || tab.sleep.url || 'New Tab';
+  if (!isLive(tab)) return 'New Tab';
   const wc = tab.view.webContents;
   const url = wc.getURL();
   const page = pageNameOf(url);
+  if (page === 'insecure') return wc.getTitle() || PAGE_TITLES[page];
   if (page) return PAGE_TITLES[page];
   return wc.getTitle() || url || 'New Tab';
 }
@@ -270,12 +297,17 @@ function snapshot() {
     canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
     bookmarked: !!url && bookmarks.data.some((b) => b.url === url),
     bookmarks: bookmarks.data,
+    private: !!(active && active.private),
+    find: active && active.find ? { ...active.find } : null,
+    canReopen: closedTabs.length > 0,
     tabs: tabs.map((t) => ({
       id: t.id,
       title: tabTitle(t),
-      loading: t.view.webContents.isLoading(),
+      loading: isLive(t) && t.view.webContents.isLoading(),
       favicon: t.favicon,
-      internal: isInternal(t.view.webContents.getURL()),
+      internal: isInternal(tabUrl(t)),
+      asleep: !!t.sleep,
+      private: !!t.private,
     })),
   };
 }
@@ -284,6 +316,7 @@ function push() {
   if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
     win.webContents.send('state', snapshot());
   }
+  saveSessionSoon();
 }
 
 function layout() {
@@ -313,6 +346,7 @@ function layout() {
 // -------------------------------------------------------------- history
 
 function addHistory(url, title) {
+  if (!history) return;
   history.data.unshift({ url, title: title || url, time: Date.now() });
   if (history.data.length > MAX_HISTORY) history.data.length = MAX_HISTORY;
   history.save();
@@ -339,8 +373,11 @@ function uniqueName(dir, filename) {
 function setupDownloads() {
   // Anything still "in progress" from a previous run did not finish.
   for (const d of downloads.data) if (d.state === 'progressing') d.state = 'interrupted';
+  wireDownloads(session.defaultSession);
+}
 
-  session.defaultSession.on('will-download', (_e, item) => {
+function wireDownloads(ses) {
+  ses.on('will-download', (_e, item) => {
     const dir = app.getPath('downloads');
     const name = uniqueName(dir, item.getFilename());
     const full = path.join(dir, name);
@@ -389,7 +426,7 @@ function wire(tab) {
   const wc = tab.view.webContents;
 
   wc.on('page-title-updated', (_e, title) => {
-    recordTitle(wc.getURL(), title);
+    if (!tab.private) recordTitle(wc.getURL(), title);
     push();
   });
   wc.on('page-favicon-updated', (_e, icons) => {
@@ -415,7 +452,7 @@ function wire(tab) {
     // Keep the icon while moving around the same site; clear it for a new site.
     if (!tab.favicon || originOf(tab.favicon) !== originOf(url)) tab.favicon = '';
     applyZoom(wc);
-    if (isWeb(url)) addHistory(url, wc.getTitle());
+    if (isWeb(url) && !tab.private) addHistory(url, wc.getTitle());
     clearSitePrompts(tab);
     maybeOfferSave(tab);
     push();
@@ -424,14 +461,23 @@ function wire(tab) {
     if (isMainFrame) maybeOfferSave(tab);
     if (isMainFrame) push();
   });
+  wc.on('found-in-page', (_e, r) => {
+    if (!tab.find) return;
+    tab.find.total = r.matches;
+    tab.find.active = r.activeMatchOrdinal;
+    if (tab === activeTab()) push();
+  });
+  // Pointing at a link warms up a connection to its site, so it opens faster.
+  wc.on('update-target-url', (_e, url) => preconnect(wc.session, url));
+
   // Yard's own pages get the current settings as soon as they load.
   wc.on('did-finish-load', () => {
     if (isInternal(wc.getURL())) wc.send('settings', settingsPayload());
   });
 
   // Links that ask for a new window open as a new tab instead.
-  wc.setWindowOpenHandler(({ url }) => {
-    if (isWeb(url)) createTab(url);
+  wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (isWeb(url)) createTab(url, disposition !== 'background-tab', { private: tab.private });
     return { action: 'deny' };
   });
 
@@ -458,7 +504,8 @@ function wire(tab) {
     const items = [];
     if (p.linkURL && isWeb(p.linkURL)) {
       items.push(
-        { label: 'Open link in new tab', click: () => createTab(p.linkURL) },
+        { label: 'Open link in new tab', click: () => createTab(p.linkURL, true, { private: tab.private }) },
+        ...(tab.private ? [] : [{ label: 'Open link in private tab', click: () => createTab(p.linkURL, true, { private: true }) }]),
         { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
         { type: 'separator' },
       );
@@ -490,7 +537,7 @@ function wire(tab) {
   });
 }
 
-function createTab(url = NEWTAB_URL, activate = true) {
+function makeView(tab) {
   const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -498,16 +545,298 @@ function createTab(url = NEWTAB_URL, activate = true) {
       sandbox: true,
       nodeIntegration: false,
       spellcheck: true,
+      ...(tab.private ? { partition: PRIVATE_PARTITION } : {}),
     },
   });
-  view.setBackgroundColor(isInternal(url) ? '#0B0E16' : '#ffffff');
-  const tab = { id: nextId++, view, favicon: '' };
-  tabs.push(tab);
+  tab.view = view;
   wire(tab);
-  view.webContents.loadURL(url).catch(() => {});
+  return view;
+}
+
+// opts.private: a private tab (nothing saved). opts.sleep: a tab that is
+// listed but not loaded until it is opened (used when restoring tabs).
+function createTab(url = NEWTAB_URL, activate = true, opts = {}) {
+  const tab = { id: nextId++, view: null, favicon: '', private: !!opts.private, lastActive: Date.now() };
+  if (tab.private) setupPrivateSession();
+  tabs.push(tab);
+  if (opts.sleep && !activate) {
+    tab.sleep = { url, title: opts.sleep.title || '', entries: opts.sleep.entries || null, index: opts.sleep.index };
+    push();
+    return tab;
+  }
+  const view = makeView(tab);
+  view.setBackgroundColor(isInternal(url) ? '#0B0E16' : '#ffffff');
+  if (opts.sleep && opts.sleep.entries) restoreHistory(tab, opts.sleep.entries, opts.sleep.index, url);
+  else view.webContents.loadURL(url).catch(() => {});
   if (activate) activateTab(tab.id);
   else push();
   return tab;
+}
+
+// Brings back a tab's back/forward list and opens its current page.
+function restoreHistory(tab, entries, index, url) {
+  const wc = tab.view.webContents;
+  const nh = wc.navigationHistory;
+  const list = (entries || []).filter((e) => e && (isWeb(e.url) || isInternal(e.url)));
+  if (typeof nh.restore === 'function' && list.length === entries.length && index >= 0 && index < list.length) {
+    Promise.resolve()
+      .then(() => nh.restore({ entries: list, index }))
+      .catch(() => { if (!wc.isDestroyed()) wc.loadURL(url).catch(() => {}); });
+  } else {
+    wc.loadURL(url).catch(() => {});
+  }
+}
+
+// ------------------------------------------------------- sleeping tabs
+
+// A tab left alone for 30 minutes gives its memory back. It wakes, with its
+// back/forward list and form contents, when it is opened again.
+function sleepTab(tab) {
+  if (tab.sleep || tab.id === activeId || !isLive(tab)) return false;
+  const wc = tab.view.webContents;
+  const url = wc.getURL();
+  if (!isWeb(url) || wc.isLoading() || wc.isCurrentlyAudible() || wc.isDevToolsOpened()
+    || tab.permPrompt || tab.sharePrompt || tab.pwPrompt) return false;
+  const nh = wc.navigationHistory;
+  let entries = null;
+  try { entries = nh.getAllEntries(); } catch (_) { /* older engine */ }
+  tab.sleep = { url, title: wc.getTitle(), entries, index: nh.getActiveIndex() };
+  tab.find = null;
+  try { win.contentView.removeChildView(tab.view); } catch (_) { /* not attached */ }
+  wc.close();
+  push();
+  return true;
+}
+
+function wakeTab(tab) {
+  if (!tab.sleep) return;
+  const s = tab.sleep;
+  tab.sleep = null;
+  const view = makeView(tab);
+  view.setBackgroundColor(isInternal(s.url) ? '#0B0E16' : '#ffffff');
+  if (s.entries) restoreHistory(tab, s.entries, s.index, s.url);
+  else view.webContents.loadURL(s.url).catch(() => {});
+}
+
+function sleepIdleTabs() {
+  if (!getSettings().sleepTabs) return;
+  const now = Date.now();
+  for (const t of tabs) if (t.id !== activeId && now - (t.lastActive || now) > SLEEP_AFTER_MS) sleepTab(t);
+}
+
+// ------------------------------------------------------- private tabs
+
+let privateReady = false;
+function setupPrivateSession() {
+  if (privateReady) return;
+  privateReady = true;
+  const ses = session.fromPartition(PRIVATE_PARTITION);
+  hardenSession(ses);
+  wireDownloads(ses);
+}
+
+// When the last private tab closes, everything it stored goes.
+function clearPrivateIfDone() {
+  if (!privateReady || tabs.some((t) => t.private)) return;
+  const ses = session.fromPartition(PRIVATE_PARTITION);
+  ses.clearStorageData().catch(() => {});
+  ses.clearCache().catch(() => {});
+  ses.clearAuthCache().catch(() => {});
+}
+
+// ------------------------------------------------------------ preloading
+
+const warmed = new Map(); // origin -> time
+function preconnect(ses, url) {
+  if (!isWeb(url) || !ses) return;
+  let origin;
+  try { origin = new URL(url).origin; } catch (_) { return; }
+  const now = Date.now();
+  if (now - (warmed.get(origin) || 0) < 60000) return;
+  warmed.set(origin, now);
+  if (warmed.size > 200) warmed.delete(warmed.keys().next().value);
+  try { ses.preconnect({ url: origin, numSockets: 1 }); } catch (_) { /* best effort */ }
+}
+
+// ------------------------------------------------------- closed tabs
+
+function reopenClosedTab() {
+  const last = closedTabs.pop();
+  if (!last) return;
+  createTab(last.url, true, last.entries ? { sleep: { title: last.title, entries: last.entries, index: last.index } } : {});
+}
+
+// ---------------------------------------------------- restoring tabs
+
+function sessionEntry(t) {
+  if (t.private) return null;
+  let url;
+  let title;
+  let entries = null;
+  let index = -1;
+  if (t.sleep) {
+    ({ url, title, entries, index } = t.sleep);
+  } else if (isLive(t)) {
+    const wc = t.view.webContents;
+    url = wc.getURL();
+    title = wc.getTitle();
+    try { entries = wc.navigationHistory.getAllEntries(); } catch (_) { /* older engine */ }
+    index = wc.navigationHistory.getActiveIndex();
+  } else {
+    return null;
+  }
+  const page = pageNameOf(url);
+  if (page) return { page };
+  if (!isWeb(url)) return null;
+  return trimEntries({ url, title, entries, index });
+}
+
+// Keep a tab's back/forward list short for the saved file.
+function trimEntries(e) {
+  const out = { url: e.url, title: e.title || '' };
+  if (!Array.isArray(e.entries) || !(e.index >= 0)) return out;
+  const start = Math.max(0, e.index - 15);
+  const slice = e.entries.slice(start, e.index + 6).map((x) => ({ url: x.url, title: x.title || '' }));
+  const index = e.index - start;
+  if (slice.every((x) => isWeb(x.url) || isInternal(x.url)) && slice[index] && slice[index].url === e.url) {
+    out.entries = slice;
+    out.index = index;
+  }
+  return out;
+}
+
+function saveSession() {
+  if (!sessionStore || sessionLocked || !tabs.length) return;
+  const list = [];
+  let active = 0;
+  for (const t of tabs) {
+    const e = sessionEntry(t);
+    if (!e) continue;
+    if (t.id === activeId) active = list.length;
+    list.push(e);
+  }
+  sessionStore.data = { tabs: list, active };
+  sessionStore.save();
+}
+
+function saveSessionSoon() {
+  if (!sessionStore || sessionLocked) return;
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(saveSession, 1500);
+}
+
+// "Continue where you left off": the last tabs come back. Only the one
+// that was showing loads now; the others load when opened.
+function restoreSession() {
+  const saved = sessionStore && sessionStore.data;
+  const list = saved && Array.isArray(saved.tabs) ? saved.tabs.slice(0, 60) : [];
+  if (!getSettings().restoreTabs || !list.length) return false;
+  const active = Math.min(Math.max(0, saved.active | 0), list.length - 1);
+  let created = 0;
+  list.forEach((e, i) => {
+    if (!e) return;
+    const url = e.page && PAGES[e.page] ? pageUrl(e.page) : e.url;
+    if (!isWeb(url) && !isInternal(url)) return;
+    createTab(url, i === active, { sleep: { title: e.title, entries: Array.isArray(e.entries) ? e.entries : null, index: e.index } });
+    created += 1;
+  });
+  if (created && !activeTab()) activateTab(tabs[0].id);
+  return created > 0;
+}
+
+// ------------------------------------------------------------- export
+
+async function exportData(what) {
+  if (!['bookmarks', 'passwords', 'history'].includes(what) || !win) return { ok: false };
+  if (what === 'passwords') {
+    if (!vault.available) return { ok: false, error: 'Passwords can’t be read on this computer.' };
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      buttons: ['Export passwords', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Export passwords',
+      message: 'Export your saved passwords?',
+      detail: 'The file is not protected: anyone who can open it can read every password in it. Import it where you need it, then delete it.',
+    });
+    if (response !== 0) return { ok: false, cancelled: true };
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  const file = { bookmarks: `Yard bookmarks ${day}.html`, passwords: `Yard passwords ${day}.csv`, history: `Yard history ${day}.csv` }[what];
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Export',
+    defaultPath: path.join(app.getPath('documents'), file),
+    filters: what === 'bookmarks' ? [{ name: 'Bookmarks file', extensions: ['html'] }] : [{ name: 'CSV file', extensions: ['csv'] }],
+  });
+  if (canceled || !filePath) return { ok: false, cancelled: true };
+  let text;
+  let count;
+  if (what === 'bookmarks') {
+    text = exporter.bookmarksHtml(bookmarks.data);
+    count = bookmarks.data.length;
+  } else if (what === 'history') {
+    text = exporter.historyCsv(history.data);
+    count = history.data.length;
+  } else {
+    const items = [];
+    for (const e of vault.list().entries) {
+      const password = vault.reveal(e.id);
+      if (password != null) items.push({ origin: e.origin, username: e.username, password });
+    }
+    text = exporter.passwordsCsv(items);
+    count = items.length;
+  }
+  try {
+    fs.writeFileSync(filePath, text, { encoding: 'utf8', mode: 0o600 });
+  } catch (err) {
+    return { ok: false, error: 'Couldn’t save the file there.' };
+  }
+  return { ok: true, count, file: path.basename(filePath) };
+}
+
+// --------------------------------------------------------- find on page
+
+function openFind() {
+  const t = activeTab();
+  if (!t || !isLive(t)) return;
+  if (!t.find) t.find = { text: '', active: 0, total: 0 };
+  layout();
+  push();
+  sendToUi('find-focus');
+}
+
+function closeFind(tab = activeTab()) {
+  if (!tab || !tab.find) return;
+  tab.find = null;
+  if (isLive(tab)) {
+    tab.view.webContents.stopFindInPage('clearSelection');
+    if (tab === activeTab()) tab.view.webContents.focus();
+  }
+  layout();
+  push();
+}
+
+// direction: '' for a new search as the text changes, 'next' or 'back'.
+function findQuery(text, direction) {
+  const t = activeTab();
+  if (!t || !t.find || !isLive(t)) return;
+  const wc = t.view.webContents;
+  const q = String(text || '').slice(0, 500);
+  const fresh = q !== t.find.text || !direction;
+  t.find.text = q;
+  if (!q) {
+    wc.stopFindInPage('clearSelection');
+    t.find.active = 0;
+    t.find.total = 0;
+    push();
+    return;
+  }
+  wc.findInPage(q, { forward: direction !== 'back', findNext: fresh });
+}
+
+function printPage() {
+  const t = activeTab();
+  if (t && isLive(t)) t.view.webContents.print({}, () => {});
 }
 
 function activateTab(id) {
@@ -516,8 +845,11 @@ function activateTab(id) {
   if (id !== activeId) closeSearch();
   const prev = activeTab();
   if (prev && prev !== tab) {
-    try { win.contentView.removeChildView(prev.view); } catch (_) { /* not attached */ }
+    prev.lastActive = Date.now();
+    try { if (prev.view) win.contentView.removeChildView(prev.view); } catch (_) { /* not attached */ }
   }
+  tab.lastActive = Date.now();
+  if (tab.sleep) wakeTab(tab);
   activeId = id;
   win.contentView.addChildView(tab.view);
   layout();
@@ -530,8 +862,16 @@ function closeTab(id) {
   if (index < 0) return;
   const [tab] = tabs.splice(index, 1);
   clearSitePrompts(tab);
-  try { win.contentView.removeChildView(tab.view); } catch (_) { /* not attached */ }
-  if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+  const entry = sessionEntry(tab);
+  if (entry && entry.url) {
+    closedTabs.push(entry);
+    if (closedTabs.length > 25) closedTabs.shift();
+  }
+  if (tab.view) {
+    try { win.contentView.removeChildView(tab.view); } catch (_) { /* not attached */ }
+    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+  }
+  clearPrivateIfDone();
   if (tabs.length === 0) {
     win.close();
     return;
@@ -553,7 +893,7 @@ function cycleTab(step) {
 function openPage(name) {
   if (!Object.prototype.hasOwnProperty.call(PAGES, name)) return;
   const url = pageUrl(name);
-  const existing = tabs.find((t) => stripQuery(t.view.webContents.getURL()) === url);
+  const existing = tabs.find((t) => stripQuery(tabUrl(t)) === url);
   if (existing) {
     activateTab(existing.id);
     return;
@@ -683,6 +1023,46 @@ function httpsUpgrade(details) {
   return { redirectURL: u.href };
 }
 
+// ----------------------------------------------------- dangerous sites
+
+function dangerousHost(url) {
+  if (!getSettings().safeBrowsing || !threats.size) return null;
+  let host;
+  try { host = new URL(url).hostname; } catch (_) { return null; }
+  if (dangerAllowed.has(host)) return null;
+  return threats.match(host);
+}
+
+function threatFile() { return path.join(app.getPath('userData'), 'dangerous-sites.txt'); }
+
+function loadThreats() {
+  try { threats.load(fs.readFileSync(threatFile(), 'utf8')); } catch (_) { /* not downloaded yet */ }
+}
+
+// Fetch the newest list (about 1 MB, only when it changed) twice a day.
+async function updateThreats() {
+  if (!getSettings().safeBrowsing) return;
+  const metaPath = `${threatFile()}.json`;
+  let meta = {};
+  try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch (_) { /* first time */ }
+  if (meta.checked && Date.now() - meta.checked < 11 * 3600 * 1000 && threats.size) return;
+  try {
+    const res = await net.fetch(THREAT_LIST_URL, { headers: meta.etag && threats.size ? { 'If-None-Match': meta.etag } : {} });
+    if (res.status === 200) {
+      const text = await res.text();
+      const tmp = new ThreatList();
+      if (tmp.load(text) > 1000) {
+        fs.writeFileSync(`${threatFile()}.tmp`, text);
+        fs.renameSync(`${threatFile()}.tmp`, threatFile());
+        threats.domains = tmp.domains;
+        meta.etag = res.headers.get('etag') || '';
+      }
+    }
+    meta.checked = Date.now();
+    fs.writeFileSync(metaPath, JSON.stringify(meta));
+  } catch (_) { /* offline: try again later */ }
+}
+
 function showInsecurePage(wc, url, kind) {
   const page = new URL(pageUrl('insecure'));
   page.searchParams.set('u', url);
@@ -727,7 +1107,7 @@ function loginOrigin(url) {
 // (taken from the frame itself, never from the message).
 function webSender(e) {
   if (!e.senderFrame || e.senderFrame !== e.sender.mainFrame) return null;
-  const tab = tabs.find((t) => !t.view.webContents.isDestroyed() && t.view.webContents === e.sender);
+  const tab = tabs.find((t) => isLive(t) && t.view.webContents === e.sender);
   const origin = loginOrigin(e.senderFrame.url);
   return tab && origin ? { tab, origin } : null;
 }
@@ -788,7 +1168,7 @@ function setupPasswordIpc() {
 
 const ALWAYS_ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
 
-const tabOf = (wc) => tabs.find((t) => !t.view.webContents.isDestroyed() && t.view.webContents === wc) || null;
+const tabOf = (wc) => tabs.find((t) => isLive(t) && t.view.webContents === wc) || null;
 
 // A new page in the tab: any question from the old page is answered "no".
 function clearSitePrompts(tab) {
@@ -829,7 +1209,7 @@ function answerPermission(choice) {
 async function askScreenShare(request, callback) {
   const frame = request.frame;
   const top = frame && frame.top;
-  const tab = top && tabs.find((t) => !t.view.webContents.isDestroyed() && t.view.webContents.mainFrame === top);
+  const tab = top && tabs.find((t) => isLive(t) && t.view.webContents.mainFrame === top);
   const origin = tab && secureOrigin(top.url);
   if (!tab || !origin || tab.sharePrompt) { callback({}); return; }
   let sources = [];
@@ -1402,6 +1782,21 @@ function setupIpc() {
     const t = activeTab();
     if (t) t.view.webContents.loadURL(u.href).catch(() => {});
   });
+  handle('danger:continue', (url) => {
+    let u;
+    try { u = new URL(String(url)); } catch (_) { return; }
+    if (!isWeb(u.href)) return;
+    dangerAllowed.add(u.hostname);
+    const t = activeTab();
+    if (t) t.view.webContents.loadURL(u.href).catch(() => {});
+  });
+  handle('data:export', (what) => exportData(what));
+  handle('find:open', () => openFind());
+  handle('find:close', () => closeFind());
+  handle('find:query', (text, direction) => findQuery(text, direction === 'back' ? 'back' : (direction === 'next' ? 'next' : '')));
+  handle('tab:reopen', () => reopenClosedTab());
+  handle('tab:private', () => { createTab(NEWTAB_URL, true, { private: true }); });
+  handle('print', () => printPage());
   handle('suggest:local', (text) => localSuggestions(text));
   handle('suggest:remote', (text) => remoteSuggestions(text));
   handle('suggest:show', (payload) => showSuggestions(payload));
@@ -1622,6 +2017,11 @@ function sendToUi(channel) {
 function mainMenuItems() {
   return [
     { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => createTab() },
+    { label: 'New private tab', accelerator: 'CmdOrCtrl+Shift+N', click: () => createTab(NEWTAB_URL, true, { private: true }) },
+    { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', enabled: closedTabs.length > 0, click: () => reopenClosedTab() },
+    { type: 'separator' },
+    { label: 'Find on page…', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
+    { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
     { type: 'separator' },
     { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
     { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
@@ -1668,6 +2068,12 @@ function buildMenu() {
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => createTab() },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => closeTab(activeId) },
+        { label: 'New Private Tab', accelerator: 'CmdOrCtrl+Shift+N', click: () => createTab(NEWTAB_URL, true, { private: true }) },
+        { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => reopenClosedTab() },
+        { label: 'Find on Page', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
+        { label: 'Find Next', accelerator: 'F3', click: () => { const t = activeTab(); if (t && t.find) findQuery(t.find.text, 'next'); else openFind(); } },
+        { label: 'Find Previous', accelerator: 'Shift+F3', click: () => { const t = activeTab(); if (t && t.find) findQuery(t.find.text, 'back'); } },
+        { label: 'Print', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
         { label: 'Focus Address Bar', accelerator: 'CmdOrCtrl+L', click: () => sendToUi('focus-address') },
         { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => toggleBookmark() },
         { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
@@ -1710,8 +2116,7 @@ function buildMenu() {
 
 // -------------------------------------------------------------- session
 
-function hardenSession() {
-  const ses = session.defaultSession;
+function hardenSession(ses = session.defaultSession) {
 
   // The user agent is set app-wide in cleanUserAgent(), not per session:
   // a per-session override makes Chromium stop sending client hints
@@ -1766,6 +2171,17 @@ function hardenSession() {
       const wc = details.webContents || (details.webContentsId && require('electron').webContents.fromId(details.webContentsId));
       if (wc && !wc.isDestroyed()) showInsecurePage(wc, up.insecure, 'nohttps');
       return;
+    }
+    if (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') {
+      const bad = dangerousHost(details.url);
+      if (bad) {
+        callback({ cancel: true });
+        if (details.resourceType === 'mainFrame') {
+          const wc = details.webContents || (details.webContentsId && require('electron').webContents.fromId(details.webContentsId));
+          if (wc && !wc.isDestroyed()) showInsecurePage(wc, details.url, 'danger');
+        }
+        return;
+      }
     }
     if (details.resourceType !== 'mainFrame') {
       try {
@@ -1839,9 +2255,11 @@ function createWindow() {
   win.on('enter-full-screen', layout);
   win.on('leave-full-screen', layout);
   win.on('page-title-updated', (e) => e.preventDefault());
+  // Save the open tabs before the window takes them down.
+  win.on('close', () => { clearTimeout(sessionTimer); saveSession(); sessionLocked = true; });
   win.on('closed', () => {
     for (const tab of tabs.splice(0)) {
-      if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+      if (isLive(tab)) tab.view.webContents.close();
     }
     win = null;
   });
@@ -1889,6 +2307,13 @@ app.whenReady().then(() => {
     decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')),
   });
   zoomStore = new Store(path.join(dir, 'zoom.json'), {});
+  sessionStore = new Store(path.join(dir, 'session.json'), { tabs: [], active: 0 });
+  // People who already brought their bookmarks over don't need the offer.
+  if (bookmarks.data.length && !settingsStore.data.importOffered) {
+    settingsStore.data.importOffered = true;
+    settingsStore.save();
+  }
+  loadThreats();
 
   nativeTheme.themeSource = getSettings().theme;
   nativeTheme.on('updated', () => {
@@ -1904,12 +2329,17 @@ app.whenReady().then(() => {
   setupPasswordIpc();
   createWindow();
   buildMenu();
-  createTab(process.argv.find(isWeb) || NEWTAB_URL);
+  const startUrl = process.argv.find(isWeb);
+  if (!restoreSession()) createTab(startUrl || NEWTAB_URL);
+  else if (startUrl) createTab(startUrl);
+  setInterval(sleepIdleTabs, Math.min(60 * 1000, SLEEP_AFTER_MS));
+  setTimeout(updateThreats, 15 * 1000);
+  setInterval(updateThreats, 3 * 3600 * 1000);
   initUpdates();
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

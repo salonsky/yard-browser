@@ -146,3 +146,13 @@ a { color: var(--accent); }
 .warn-page .host { margin: 0 0 22px; font-weight: 600; color: var(--text); user-select: text; }
 .actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .warn-page .fine { margin-top: 20px; color: var(--muted); font-size: 12.5px; }
+
+/* Dangerous-site warning */
+.danger, .danger body { background: #3A1518; min-height: 100%; }
+.danger .warn-page .shield { stroke: #F08A80; }
+.danger .warn-page h1 { color: #FFE9E6; }
+.danger .warn-page .sub, .danger .warn-page .fine { color: #F2C6C0; }
+.danger .warn-page .host { color: #FFFFFF; }
+.danger .btn.primary { background: #F6F3EB; border-color: #F6F3EB; color: #3A1518; }
+.danger #go { background: transparent; border-color: transparent; color: #F2C6C0; text-decoration: underline; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

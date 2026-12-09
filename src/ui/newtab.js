@@ -56,6 +56,8 @@ function apply(payload) {
   $('search').action = engine.url;
   $('q').placeholder = `Search ${engine.name} or enter a website`;
 
+  $('welcome').hidden = !!values.importOffered;
+
   if (values.weather) {
     const city = options.cities.find((c) => c.id === values.city) || options.cities[0];
     loadWeather(city).catch(() => { $('place').hidden = true; });
@@ -63,6 +65,15 @@ function apply(payload) {
     $('place').hidden = true;
   }
 }
+
+$('welcome-go').addEventListener('click', () => {
+  window.yard.setSetting('importOffered', true);
+  window.yard.openPage('import');
+});
+$('welcome-x').addEventListener('click', () => {
+  $('welcome').hidden = true;
+  window.yard.setSetting('importOffered', true);
+});
 
 window.yard.getSettings().then(apply);
 window.yard.onSettings(apply);

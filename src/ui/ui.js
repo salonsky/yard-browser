@@ -19,11 +19,14 @@ function renderTabs() {
   tablist.textContent = '';
   for (const tab of state.tabs) {
     const el = document.createElement('div');
-    el.className = 'tab' + (tab.id === state.activeId ? ' active' : '') + (tab.loading ? ' loading' : '');
-    el.title = tab.title;
+    el.className = 'tab' + (tab.id === state.activeId ? ' active' : '') + (tab.loading ? ' loading' : '')
+      + (tab.asleep ? ' asleep' : '') + (tab.private ? ' private' : '');
+    el.title = tab.private ? `${tab.title} (private)` : (tab.asleep ? `${tab.title} (sleeping to save memory)` : tab.title);
 
     const icon = tab.internal ? 'yard-icon.png' : tab.favicon;
-    if (icon && (tab.internal || isImageUrl(icon)) && !failedIcons.has(icon) && !tab.loading) {
+    if (tab.private) {
+      el.insertAdjacentHTML('beforeend', '<svg class="mask" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h18M6 11l1.5-5h9L18 11"/><circle cx="7.5" cy="16" r="2.6"/><circle cx="16.5" cy="16" r="2.6"/><path d="M10.1 16h3.8"/></svg>');
+    } else if (icon && (tab.internal || isImageUrl(icon)) && !failedIcons.has(icon) && !tab.loading) {
       const img = document.createElement('img');
       img.alt = '';
       img.addEventListener('error', () => {
@@ -183,6 +186,8 @@ function render() {
 
   renderTabs();
   renderBookmarks();
+  document.body.classList.toggle('private', !!state.private);
+  renderFind();
 
   $('back').disabled = !state.canGoBack;
   $('forward').disabled = !state.canGoForward;
@@ -399,6 +404,27 @@ window.yard.onSuggestPicked((i) => {
   if (item) openText(item.value);
 });
 window.addEventListener('resize', () => { if (sug.shown) showSug(); });
+
+// ---- Find on page
+const findQ = $('find-q');
+function renderFind() {
+  const f = state.find;
+  document.body.classList.toggle('finding', !!f);
+  if (!f) return;
+  if (document.activeElement !== findQ && findQ.value !== f.text) findQ.value = f.text;
+  const has = !!f.text;
+  $('find-count').textContent = has ? (f.total ? `${f.active} of ${f.total}` : 'No matches') : '';
+  findQ.classList.toggle('none', has && f.total === 0);
+}
+findQ.addEventListener('input', () => window.yard.find(findQ.value, ''));
+findQ.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); window.yard.find(findQ.value, e.shiftKey ? 'back' : 'next'); }
+  if (e.key === 'Escape') { e.preventDefault(); window.yard.closeFind(); }
+});
+$('find-next').addEventListener('click', () => window.yard.find(findQ.value, 'next'));
+$('find-prev').addEventListener('click', () => window.yard.find(findQ.value, 'back'));
+$('find-close').addEventListener('click', () => window.yard.closeFind());
+window.yard.onFindFocus(() => { findQ.focus(); findQ.select(); });
 
 window.yard.onState((s) => { state = s; render(); });
 window.yard.onFocusAddress(focusAddress);

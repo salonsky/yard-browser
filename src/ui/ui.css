@@ -444,3 +444,31 @@ svg { stroke-width: 1.6; }
 #sec.insecure b { display: inline; }
 #field.has-sec .lens { visibility: hidden; }
 #field.has-sec:has(#sec.insecure) #address { padding-left: 106px; }
+
+/* ---- Find on page bar */
+#findbar { height: 44px; display: none; align-items: center; gap: 8px; padding: 0 12px 0 16px;
+  background: var(--bar); border-bottom: 1px solid var(--line); font-size: 12.5px; }
+body.finding #findbar { display: flex; }
+#findbar .key { width: 18px; height: 18px; color: var(--accent); flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#find-q { width: 280px; height: 30px; box-sizing: border-box; border-radius: 8px; border: 1px solid var(--line-strong);
+  background: var(--field); color: var(--text); padding: 0 10px; font: inherit; outline: 0; }
+#find-q:focus { border-color: var(--accent); }
+#find-q.none { border-color: #C9605A; }
+#find-count { min-width: 64px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#findbar .icon { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; display: grid; place-items: center; }
+#findbar .icon:hover { background: var(--hover); }
+#findbar .icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#findbar .spacer { flex: 1; }
+#findbar .x { border: 0; background: transparent; padding: 0 8px; font-size: 18px; color: var(--muted); cursor: pointer; height: 30px; border-radius: 8px; }
+#findbar .x:hover { background: var(--hover); color: var(--text); }
+
+/* ---- Private and sleeping tabs */
+.tab.asleep .title { opacity: .55; }
+.tab.asleep img, .tab.asleep .dot { filter: grayscale(1); opacity: .55; }
+.tab.private.active::before { background: linear-gradient(90deg, transparent, #9C8CF0 18%, #9C8CF0 82%, transparent); }
+.tab .mask { width: 15px; height: 15px; flex: none; fill: none; stroke: #9C8CF0; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#private-badge { display: none; align-items: center; gap: 6px; height: 28px; padding: 0 10px; margin-right: 4px; border-radius: 8px;
+  color: #B9AEF6; background: rgba(156, 140, 240, .12); font-size: 12px; font-weight: 600; white-space: nowrap; }
+#private-badge svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+body.private #private-badge { display: inline-flex; }
+[data-theme='light'] #private-badge { color: #5B4BC4; background: rgba(91, 75, 196, .1); }

@@ -8,7 +8,16 @@ let host = url;
 try { host = new URL(url).host; } catch (_) { /* keep text */ }
 $('host').textContent = host;
 
-if (kind === 'cert') {
+if (kind === 'danger') {
+  document.documentElement.classList.add('danger');
+  document.title = 'Dangerous site';
+  $('title').textContent = 'Yard stopped a dangerous site';
+  $('text').textContent = 'This site is on a list of sites known for fake log-in pages, scams or harmful downloads. It may try to steal your passwords, bank or card details, or put harmful software on your computer.';
+  $('fine').textContent = 'If you opened this from a message or email, don’t trust that message. Banks never ask for your password by text or WhatsApp.';
+  $('back').textContent = 'Back to safety';
+  $('go').textContent = 'Open it anyway (not recommended)';
+  $('go').hidden = false;
+} else if (kind === 'cert') {
   $('title').textContent = 'Your connection to this site isn’t private';
   $('text').textContent = 'The site’s security certificate isn’t valid, so someone could be pretending to be this site or reading what you send. Yard has stopped the page from loading.';
   $('fine').textContent = 'If this is a site you trust, it may be misconfigured; try again later. Never enter passwords or card details on a site that shows this.';
@@ -21,4 +30,4 @@ if (kind === 'cert') {
 $('back').addEventListener('click', () => {
   if (history.length > 1) window.yard.back(); else window.yard.openPage('home');
 });
-$('go').addEventListener('click', () => window.yard.continueInsecure(url));
+$('go').addEventListener('click', () => (kind === 'danger' ? window.yard.continueDanger(url) : window.yard.continueInsecure(url)));

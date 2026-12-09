@@ -34,6 +34,9 @@
       <input id="address" type="text" spellcheck="false" autocomplete="off"
              placeholder="Search, type an address, or start with ? to ask AI" aria-label="Address bar">
     </div>
+    <span id="private-badge" title="Private tab: history, cookies and site data are not kept">
+      <svg viewBox="0 0 24 24"><path d="M3 11h18M6 11l1.5-5h9L18 11"/><circle cx="7.5" cy="16" r="2.6"/><circle cx="16.5" cy="16" r="2.6"/><path d="M10.1 16h3.8"/></svg>Private
+    </span>
     <div id="zoom" hidden>
       <button id="zoom-out" title="Zoom out (Ctrl+-)" aria-label="Zoom out">&minus;</button>
       <button id="zoom-pct" title="Reset to 100% (Ctrl+0)" aria-label="Reset zoom">100%</button>
@@ -56,6 +59,16 @@
     <button id="pw-save" class="primary">Save</button>
     <button id="pw-never">Never for this site</button>
     <button id="pw-dismiss" class="x" title="Not now" aria-label="Not now">&times;</button>
+  </div>
+
+  <div id="findbar" role="search" aria-label="Find on page">
+    <svg viewBox="0 0 24 24" class="key"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    <input id="find-q" spellcheck="false" autocomplete="off" placeholder="Find on page" aria-label="Find on page">
+    <span id="find-count" aria-live="polite"></span>
+    <button id="find-prev" class="icon" title="Previous (Shift+Enter)" aria-label="Previous match"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button id="find-next" class="icon" title="Next (Enter)" aria-label="Next match"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <span class="spacer"></span>
+    <button id="find-close" class="x" title="Close (Esc)" aria-label="Close find">&times;</button>
   </div>
 
   <div id="sitebar" role="dialog" aria-label="Site permission">

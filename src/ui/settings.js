@@ -30,6 +30,7 @@ function render(payload) {
   $('searchSuggestions').checked = values.searchSuggestions;
   $('httpsOnly').checked = values.httpsOnly;
   $('searchWindow').checked = values.searchWindow;
+  for (const id of ['restoreTabs', 'sleepTabs', 'safeBrowsing']) $(id).checked = values[id];
   $('secureDns').value = values.secureDns;
   $('defaultZoom').value = String(values.defaultZoom);
   $('uiScale').value = String(values.uiScale);
@@ -47,7 +48,7 @@ $('uiScale').addEventListener('change', (e) => window.yard.setSetting('uiScale',
 $('defaultZoom').addEventListener('change', (e) => window.yard.setSetting('defaultZoom', Number(e.target.value)));
 $('open-passwords').addEventListener('click', () => window.yard.openPage('passwords'));
 $('open-import').addEventListener('click', () => window.yard.openPage('import'));
-for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions', 'httpsOnly', 'searchWindow']) {
+for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions', 'httpsOnly', 'searchWindow', 'restoreTabs', 'sleepTabs', 'safeBrowsing']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.checked));
 }
 
@@ -87,6 +88,17 @@ async function renderPerms() {
 }
 renderPerms();
 window.addEventListener('focus', renderPerms);
+
+for (const what of ['bookmarks', 'passwords', 'history']) {
+  $(`exp-${what}`).addEventListener('click', async () => {
+    const r = await window.yard.exportData(what);
+    if (!r || r.cancelled) return;
+    $('exp-result').hidden = false;
+    $('exp-text').textContent = r.ok
+      ? `Saved ${r.count} ${r.count === 1 ? what.replace(/s$/, '') : what === 'history' ? 'history entries' : what} to “${r.file}”.${what === 'passwords' ? ' Delete the file once you’ve imported it.' : ''}`
+      : (r.error || 'Export didn’t work.');
+  });
+}
 
 $('clear-data').addEventListener('click', async () => {
   const btn = $('clear-data');
