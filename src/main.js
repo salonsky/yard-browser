@@ -488,9 +488,16 @@ function wire(tab) {
 
   // Links that ask for a new window open as a new tab instead.
   wc.setWindowOpenHandler(({ url, disposition }) => {
+    // "Sign in with Google / Apple / Microsoft" and payment pop-ups need a
+    // real pop-up window that stays linked to the page that opened it, or
+    // the sign-in can't report back. Everything else opens as a tab.
+    if (disposition === 'new-window' && (isWeb(url) || url === 'about:blank')) {
+      return { action: 'allow', overrideBrowserWindowOptions: popupOptions(tab) };
+    }
     if (isWeb(url)) createTab(url, disposition !== 'background-tab', { private: tab.private });
     return { action: 'deny' };
   });
+  wc.on('did-create-window', (child) => wirePopup(child, tab));
 
   // Pages may only navigate to the web or to Yard's own pages, never to
   // local files or other schemes.
@@ -545,6 +552,41 @@ function wire(tab) {
       click: () => wc.inspectElement(p.x, p.y),
     });
     Menu.buildFromTemplate(items).popup({ window: win });
+  });
+}
+
+// ------------------------------------------------------------- pop-ups
+
+function popupOptions(tab) {
+  return {
+    width: 520,
+    height: 680,
+    parent: win || undefined,
+    autoHideMenuBar: true,
+    backgroundColor: '#ffffff',
+    title: 'Yard Browser',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      ...(tab.private ? { partition: PRIVATE_PARTITION } : {}),
+    },
+  };
+}
+
+function wirePopup(child, tab) {
+  child.setMenuBarVisibility(false);
+  const wc = child.webContents;
+  const guard = (e, url) => { if (!isWeb(url)) e.preventDefault(); };
+  wc.on('will-navigate', guard);
+  wc.on('will-redirect', guard);
+  wireConnectionErrors(wc);
+  // Links in the pop-up that want yet another window open as tabs.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (isWeb(url)) createTab(url, true, { private: tab.private });
+    return { action: 'deny' };
   });
 }
 
