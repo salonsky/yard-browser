@@ -42,8 +42,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    # GitHub's Apple-chip Mac machines are often fully booked; the Intel ones
+    # build both Mac versions (Intel and Apple chip) just the same.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
