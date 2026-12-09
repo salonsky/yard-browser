@@ -152,17 +152,17 @@
     <h2 class="h2">Business</h2>
     <div class="card">
       <div class="row">
-        <div><div class="label">Your bank</div><div class="hint">Shown with WiPay and PayPal under "Money" on the start page, for one-click online banking.</div></div>
-        <select id="bank">
-          <option value="none">None</option>
-          <option value="republic">Republic Bank</option>
-          <option value="firstcitizens">First Citizens</option>
-          <option value="scotiabank">Scotiabank</option>
-          <option value="rbc">RBC Royal Bank</option>
-        </select>
+        <div><div class="label">Your country</div><div class="hint">Local news, money shortcuts, local search results, currency and Yard Answer all follow this. Yard picked it from your computer's time zone.</div></div>
+        <select id="country"></select>
+      </div>
+      <div class="row bank-row">
+        <div class="grow"><div class="label">Your bank</div><div class="hint" id="bank-hint">Shown under "Money" on the start page, for one-click online banking.</div>
+          <form id="bank-own" class="bank-own" hidden><input id="bankUrl" type="text" inputmode="url" placeholder="https://your bank's online banking page" spellcheck="false" aria-label="Your bank's website"><button class="btn" type="submit">Save</button><span class="hint" id="bank-msg"></span></form>
+        </div>
+        <select id="bank"></select>
       </div>
       <div class="row">
-        <div><div class="label">Trinidad and Tobago results</div><div class="hint">Favour local results. "When it sounds local" means searches with "near me" or a place like Arima or Chaguanas. You can switch it for any search with the button in the Yard Search window.</div></div>
+        <div><div class="label" id="boost-label">Local results</div><div class="hint" id="boost-hint">Favour local results. "When it sounds local" means searches with "near me" or a place in your country. You can switch it for any search with the button in the Yard Search window.</div></div>
         <select id="localBoost">
           <option value="auto">When it sounds local</option>
           <option value="always">For every search</option>
@@ -170,7 +170,7 @@
         </select>
       </div>
       <div class="row">
-        <div><div class="label">Local news on the start page</div><div class="hint">Headlines from CNC3, TTT News and the Trinidad Express. Each one opens the story on the news site.</div></div>
+        <div><div class="label">Local news on the start page</div><div class="hint" id="news-hint">Headlines from local news sites. Each one opens the story on the news site.</div></div>
         <label class="switch"><input type="checkbox" id="localNews"><span></span></label>
       </div>
       <div class="row work-row">

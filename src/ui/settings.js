@@ -22,6 +22,17 @@ function render(payload) {
     fill($('defaultZoom'), options.zooms.map((z) => ({ id: String(z), name: `${z}%` })));
     built = true;
   }
+  const c = options.country;
+  fill($('country'), options.countries);
+  $('country').value = values.country;
+  fill($('bank'), [{ id: 'none', name: 'None' }, ...c.banks, { id: 'custom', name: 'Another bank…' }]);
+  $('bank-hint').textContent = `Shown with ${c.wipay ? 'WiPay and ' : ''}PayPal under "Money" on the start page, for one-click online banking.`;
+  $('bank-own').hidden = values.bank !== 'custom';
+  if (document.activeElement !== $('bankUrl')) $('bankUrl').value = values.bankUrl || '';
+  $('boost-label').textContent = `${c.short} results`;
+  $('news-hint').textContent = c.news.length
+    ? `Headlines from ${c.news.length > 1 ? `${c.news.slice(0, -1).join(', ')} and ${c.news[c.news.length - 1]}` : c.news[0]}. Each one opens the story on the news site.`
+    : `Yard doesn't have news sites for ${c.name} yet.`;
   $('theme').value = values.theme;
   $('searchEngine').value = values.searchEngine;
   $('aiAnswers').value = values.aiAnswers;
@@ -44,7 +55,7 @@ function render(payload) {
   $('about').textContent = `Yard Browser ${version}`;
 }
 
-for (const id of ['theme', 'searchEngine', 'city', 'aiAnswers', 'bank', 'localBoost']) {
+for (const id of ['theme', 'searchEngine', 'city', 'aiAnswers', 'bank', 'localBoost', 'country']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.value));
 }
 $('secureDns').addEventListener('change', (e) => window.yard.setSetting('secureDns', e.target.value));
@@ -57,6 +68,16 @@ for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 
 }
 
 window.yard.getSettings().then(render);
+
+$('bank-own').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  let url = $('bankUrl').value.trim();
+  if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+  if (url && !/^https:\/\/[^\s/]+\.[^\s]+$/i.test(url)) { $('bank-msg').textContent = 'Enter the bank\u2019s website, starting with https://'; return; }
+  $('bank-msg').textContent = '';
+  await window.yard.setSetting('bankUrl', url);
+  $('bank-msg').textContent = 'Saved';
+});
 
 // ---- Work mode
 async function loadWork() {

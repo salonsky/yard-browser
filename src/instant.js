@@ -61,7 +61,7 @@ const SYMBOL = { TTD: 'TT$', USD: 'US$', EUR: '€', GBP: '£', CAD: 'C$', JMD: 
 const curRe = Object.entries(CURRENCIES).map(([code, alts]) => [code, new RegExp(`^(?:${alts.join('|')})$`, 'i')]);
 const codeOf = (word) => { const w = String(word || '').trim(); const hit = curRe.find(([, re]) => re.test(w)); return hit ? hit[0] : null; };
 
-function currency(q) {
+function currency(q, home = 'TTD') {
   const t = String(q).trim().toLowerCase().replace(/\s+/g, ' ');
   // "100 usd to ttd", "us$100 in tt", "100 usd", "$50 to tt"
   const m = t.match(/^([a-z$€£ ]*?)\s?(\d[\d,]*(?:\.\d+)?)\s?([a-z$€£. ]*?)(?:\s(?:to|in|into|=)\s([a-z$€£. ]+))?$/);
@@ -74,9 +74,12 @@ function currency(q) {
   if (m[4] && !to) return null;
   if (!to) {
     if (!m[1] && !m[3]) return null;
-    // A bare "$" with no target is too vague; "100 usd" means into TT dollars.
+    // A bare "$" with no target is too vague; "100 usd" means into the
+    // home currency (TT dollars in Trinidad), and home money into US dollars.
     if (fromWord === '$') return null;
-    to = from === 'TTD' ? 'USD' : 'TTD';
+    const h = SYMBOL[home] ? home : 'USD';
+    to = from === h ? (h === 'USD' ? null : 'USD') : h;
+    if (!to) return null;
   }
   if (to === from) return null;
   return { amount, from, to };
@@ -131,12 +134,12 @@ function booking(q) {
 }
 
 // What kind of instant answer a query asks for, if any.
-function detect(q, cities = []) {
+function detect(q, cities = [], home = 'TTD') {
   const text = String(q || '').trim();
   if (!text || text.length > 80) return null;
   const n = calc(text);
   if (n !== null && !/^\d+(\.\d+)?$/.test(text)) return { kind: 'calc', value: n, expr: text };
-  const c = currency(text);
+  const c = currency(text, home);
   if (c) return { kind: 'currency', ...c };
   const w = weather(text, cities);
   if (w) return { kind: 'weather', ...w };

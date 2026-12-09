@@ -185,3 +185,8 @@ body.locked main > .h2, body.locked main > .card:not(#work-lock), body.locked ma
 .work-row .grow { flex: 1; }
 .work body, .work { background: var(--bg); }
 body.locked main > .empty, body.locked main > ul, body.locked main > .list { display: none !important; }
+.bank-own { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.bank-own[hidden] { display: none; }
+.bank-own input { flex: 1; min-width: 220px; height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--field, transparent); color: var(--text); font: inherit; outline: none; }
+.bank-own input:focus { border-color: var(--accent); }
+.bank-row { align-items: flex-start; }

@@ -2,11 +2,9 @@
 // Local headlines for the start page, read from the news sites' own RSS
 // feeds. Yard shows the headline and links to the article on their site.
 
-const SOURCES = [
-  { id: 'cnc3', name: 'CNC3', url: 'https://www.cnc3.co.tt/feed/' },
-  { id: 'ttt', name: 'TTT News', url: 'https://ttt.live/feed/' },
-  { id: 'express', name: 'Trinidad Express', url: 'https://trinidadexpress.com/search/?f=rss&t=article&l=20&s=start_time&sd=desc' },
-];
+// The default list (Trinidad and Tobago); other countries' lists are in
+// countries.js.
+const SOURCES = require('./countries').profile('TT').news;
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
 function decode(s) {

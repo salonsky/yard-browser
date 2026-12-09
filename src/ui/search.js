@@ -308,6 +308,10 @@
     current = m.query;
     root.classList.remove('typing', 'settled');
     resetAnswer(m.answer);
+    if (m.country) {
+      $('local-name').textContent = m.country;
+      $('local').title = `Favour results from ${m.country}`;
+    }
     $('local').classList.toggle('on', !!m.local);
     $('local').setAttribute('aria-pressed', String(!!m.local));
     $('q').readOnly = false;

@@ -58,16 +58,17 @@ function apply(payload) {
 
   $('welcome').hidden = !!values.importOffered;
   searchWindowOn = values.searchWindow !== false;
-  const BANKS = {
-    republic: ['Republic Bank', 'https://republiconline.republictt.com/'],
-    firstcitizens: ['First Citizens', 'https://www.firstcitizensgroup.com/tt/'],
-    scotiabank: ['Scotiabank', 'https://tt.scotiabank.com/'],
-    rbc: ['RBC Royal Bank', 'https://www.rbcroyalbank.com/caribbean/digital-hub/'],
-  };
-  const bank = BANKS[values.bank];
+  const c = options.country;
+  $('wipay').hidden = !c.wipay;
+  let bank = c.banks.find((b) => b.id === values.bank);
+  if (values.bank === 'custom' && values.bankUrl) {
+    let name = 'My bank';
+    try { name = new URL(values.bankUrl).hostname.replace(/^www\./, ''); } catch (_) { /* keep */ }
+    bank = { name, url: values.bankUrl };
+  }
   $('bank').hidden = !bank;
   $('bank-set').hidden = !!bank;
-  if (bank) { $('bank').textContent = bank[0]; $('bank').href = bank[1]; }
+  if (bank) { $('bank').textContent = bank.name; $('bank').href = bank.url; }
   loadNews(values.localNews !== false);
 
   if (values.weather) {

@@ -9,7 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { Store } = require('./store');
-const { resolveInput, searchUrl, looksLikeAddress, isLocal, SEARCH_ENGINES } = require('./address');
+const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
+const countries = require('./countries');
 const { isBlockedHost } = require('./blocklist');
 const { CITIES } = require('./cities');
 const { Vault } = require('./vault');
@@ -88,7 +89,9 @@ const DEFAULT_SETTINGS = {
   safeBrowsing: true,
   importOffered: false,
   aiAnswers: 'questions',
+  country: 'TT',
   bank: 'none',
+  bankUrl: '',
   localNews: true,
   localBoost: 'auto',
 };
@@ -178,7 +181,9 @@ function validSetting(key, value) {
     case 'importOffered': return typeof value === 'boolean';
     case 'secureDns': return Object.prototype.hasOwnProperty.call(DNS_PROVIDERS, value);
     case 'aiAnswers': return ['questions', 'always', 'button', 'off'].includes(value);
-    case 'bank': return ['none', 'republic', 'firstcitizens', 'scotiabank', 'rbc'].includes(value);
+    case 'country': return typeof value === 'string' && /^[A-Z]{2}$/.test(value) && countries.regionName(value) !== value;
+    case 'bank': return value === 'none' || value === 'custom' || Object.values(countries.PROFILES).some((p) => (p.banks || []).some((b) => b.id === value));
+    case 'bankUrl': return value === '' || (typeof value === 'string' && value.length <= 500 && /^https:\/\/[^\s/]+\.[^\s]+$/i.test(value));
     case 'localNews': return typeof value === 'boolean';
     case 'localBoost': return ['auto', 'always', 'off'].includes(value);
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
@@ -195,6 +200,20 @@ function getSettings() {
   return out;
 }
 
+// The profile for the chosen country (news, banks, search boost, currency).
+const here = () => countries.profile(getSettings().country);
+function countryInfo() {
+  const p = here();
+  return { code: p.code, name: p.name, short: p.short, currency: p.currency, wipay: p.wipay,
+    banks: p.banks, news: p.news.map((n) => n.name) };
+}
+function countryChoices() {
+  const list = countries.CHOICES.slice();
+  const cur = getSettings().country;
+  if (!list.includes(cur)) list.push(cur);
+  return list.map((id) => ({ id, name: countries.profile(id).name })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function settingsPayload() {
   return {
     values: getSettings(),
@@ -203,6 +222,8 @@ function settingsPayload() {
     options: {
       engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.ai ? `${e.name} (AI answers)` : e.name, url: e.url })),
       cities: CITIES,
+      countries: countryChoices(),
+      country: countryInfo(),
       zooms: ZOOM_STEPS.filter((z) => z <= 2).map((z) => Math.round(z * 100)),
     },
   };
@@ -269,9 +290,36 @@ function applySettings() {
 
 function setSetting(key, value) {
   if (!validSetting(key, value)) return;
+  if (key === 'country' && value !== getSettings().country) changeCountry(value);
   settingsStore.data[key] = value;
   settingsStore.save();
   applySettings();
+}
+
+// A new country brings its own bank list, weather city and news.
+function changeCountry(code) {
+  const p = countries.profile(code);
+  const s = settingsStore.data;
+  if (s.bank && s.bank !== 'custom' && !p.banks.some((b) => b.id === s.bank)) s.bank = 'none';
+  if (p.city && !CITIES.some((c) => c.id === s.city && c.country === p.code)) s.city = p.city;
+  newsCache = { at: 0, items: [] };
+}
+
+// First start: guess the country from the computer's time zone and region.
+function setupCountry() {
+  const s = settingsStore.data;
+  if (validSetting('country', s.country)) return;
+  let zone = '';
+  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (_) { /* unknown */ }
+  let region = '';
+  try { region = app.getLocaleCountryCode(); } catch (_) { /* unknown */ }
+  let code = countries.guess(zone, region);
+  if (!validSetting('country', code)) code = 'TT';
+  // Older Yard copies were made for Trinidad and Tobago; keep them there.
+  if (Object.keys(s).length) code = 'TT';
+  if (code !== 'TT' && !s.city) changeCountry(code);
+  s.country = code;
+  settingsStore.save();
 }
 
 // ---------------------------------------------------------------- state
@@ -884,17 +932,24 @@ async function exportData(what) {
 
 // ------------------------------------------------------------ work mode
 
-const BANK_SITES = { republic: 'republictt.com', firstcitizens: 'firstcitizensgroup.com', scotiabank: 'scotiabank.com', rbc: 'rbcroyalbank.com' };
+function bankSite() {
+  const s = getSettings();
+  const b = s.bank === 'custom' ? { url: s.bankUrl } : here().banks.find((x) => x.id === s.bank);
+  if (!b || !b.url) return '';
+  try { return new URL(b.url).hostname.replace(/^(www|online|republiconline)\./, ''); } catch (_) { return ''; }
+}
 function suggestedWorkSites() {
-  const list = ['aismartbooking.com', 'instagram.com', 'facebook.com', 'whatsapp.com', 'wipaycaribbean.com', 'paypal.com'];
-  const bank = BANK_SITES[getSettings().bank];
-  if (bank) list.push(bank);
+  const list = ['aismartbooking.com', 'instagram.com', 'facebook.com', 'whatsapp.com'];
+  if (here().wipay) list.push('wipaycaribbean.com');
+  list.push('paypal.com');
+  const bank = bankSite();
+  if (bank && !list.includes(bank)) list.push(bank);
   return list;
 }
 
 // ------------------------------------------------------------ local news
 
-let newsCache = { at: 0, items: [] };
+let newsCache = { at: 0, items: [], country: '' };
 let newsLoading = null;
 async function fetchFeed(src) {
   const ctrl = new AbortController();
@@ -908,11 +963,13 @@ async function fetchFeed(src) {
 }
 async function localNews() {
   if (!getSettings().localNews) return { items: [], off: true };
-  if (Date.now() - newsCache.at < 30 * 60 * 1000 && newsCache.items.length) return newsCache;
+  const p = here();
+  if (!p.news.length) return { items: [], none: true, country: p.name };
+  if (newsCache.country === p.code && Date.now() - newsCache.at < 30 * 60 * 1000 && newsCache.items.length) return newsCache;
   if (!newsLoading) {
-    newsLoading = Promise.all(news.SOURCES.map(fetchFeed)).then((lists) => {
+    newsLoading = Promise.all(p.news.map(fetchFeed)).then((lists) => {
       const items = news.merge(lists);
-      if (items.length) newsCache = { at: Date.now(), items };
+      if (items.length) newsCache = { at: Date.now(), items, country: p.code };
       return items.length ? newsCache : { items: [], at: Date.now() };
     }).finally(() => { newsLoading = null; });
   }
@@ -1830,7 +1887,7 @@ async function weatherNow(city) {
 }
 
 async function cardFor(query) {
-  const d = instant.detect(query, CITIES);
+  const d = instant.detect(query, CITIES, here().currency || 'USD');
   if (!d) return null;
   if (d.kind === 'calc') {
     return { kind: 'calc', title: d.value.toLocaleString('en-US', { maximumFractionDigits: 10 }), sub: `${d.expr} =` };
@@ -1890,9 +1947,9 @@ function updateCard(query) {
 // ---- Yard Answer
 
 function answerLocation() {
+  const code = getSettings().country;
   const city = CITIES.find((c) => c.id === getSettings().city);
-  const country = { 'port-of-spain': 'TT', arima: 'TT', 'san-fernando': 'TT', scarborough: 'TT', bridgetown: 'BB', castries: 'LC', georgetown: 'GY', kingston: 'JM' }[city && city.id];
-  return country ? { city: city.name, country } : { country: 'TT' };
+  return city && city.country === code ? { city: city.name, country: code } : { country: code };
 }
 
 function stopAnswer() {
@@ -1947,7 +2004,7 @@ function answerPlan(query) {
 function wantLocal(q, override) {
   if (typeof override === 'boolean') return override;
   const mode = getSettings().localBoost;
-  return mode === 'always' || (mode === 'auto' && isLocal(q));
+  return mode === 'always' || (mode === 'auto' && countries.isLocal(q, here()));
 }
 
 async function openSearch(query, localOverride) {
@@ -1959,7 +2016,7 @@ async function openSearch(query, localOverride) {
   hideSuggestions();
   clearTimeout(typingCloseTimer);
   ensureSearchViews();
-  const url = searchUrl(q, engineId, local);
+  const url = searchUrl(q, engineId, local, here());
   // AI answer engines are a conversation, not a list to pick from: they
   // open in the tab.
   if (engine.ai) {
@@ -1983,7 +2040,7 @@ async function openSearch(query, localOverride) {
   }
   searchOpen = true;
   layoutSearch();
-  toOverlay('search:open', { query: q, engine: engine.name, snapshot, answer: plan, local });
+  toOverlay('search:open', { query: q, engine: engine.name, snapshot, answer: plan, local, country: here().short });
   if (plan === 'auto') runAnswer(q);
   searchResults.view.webContents.loadURL(url).catch(() => {});
   setTimeout(() => {
@@ -2736,7 +2793,7 @@ function setupIpc() {
     }
     let url = resolveInput(text, getSettings().searchEngine);
     if (typeof text === 'string' && !looksLikeAddress(text) && !/^\?/.test(text.trim()) && wantLocal(text.trim())) {
-      url = searchUrl(text.trim(), getSettings().searchEngine, true);
+      url = searchUrl(text.trim(), getSettings().searchEngine, true, here());
     }
     const tab = activeTab();
     if (!url || !tab) return;
@@ -3180,6 +3237,7 @@ app.whenReady().then(async () => {
   addressStore = new Store(path.join(dir, 'addresses.json'), []);
   favStore = new Store(path.join(dir, 'favicons.json'), {});
   workStore = new Store(path.join(dir, 'workmode.json'), { on: false, salt: '', hash: '', sites: [] });
+  setupCountry();
   // People who already brought their bookmarks over don't need the offer.
   if (bookmarks.data.length && !settingsStore.data.importOffered) {
     settingsStore.data.importOffered = true;

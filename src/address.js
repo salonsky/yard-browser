@@ -21,24 +21,27 @@ const SEARCH_ENGINES = {
 const DEFAULT_ENGINE = 'brave';
 
 // Places and words that make a search about Trinidad and Tobago.
-const TT_WORDS = /\b(trinidad|tobago|t&t|trini|port of spain|pos|arima|chaguanas|san fernando|scarborough|couva|sangre grande|point fortin|diego martin|tunapuna|curepe|st\.? augustine|maraval|westmoorings|princes town|penal|siparia|marabella|claxton bay|carenage|laventille|morvant|barataria|el socorro|piarco|valencia|mayaro|toco|cedros|crown point|plymouth)\b/i;
-const NEAR = /\b(near me|nearby|close to me|open now|deliver(y|s)? to)\b/i;
-
+// What sounds like a local search in Trinidad and Tobago (other countries:
+// see countries.js).
 function isLocal(text) {
-  return NEAR.test(text) || TT_WORDS.test(text);
+  const c = require('./countries');
+  return c.isLocal(text, c.profile('TT'));
 }
 
-// local: favour Trinidad and Tobago results. Google and Bing take a country;
-// for Brave and DuckDuckGo the country is added to the words searched.
-function searchUrl(text, engine, local = false) {
+// local: favour results from the person's country. Google and Bing take a
+// country code; for Brave and DuckDuckGo the country's name is added to the
+// words searched (their web pages have no region setting in the address).
+const TT = { code: 'TT', name: 'Trinidad and Tobago', nameRe: /\b(trinidad|tobago|t&t)\b/i };
+function searchUrl(text, engine, local = false, country = TT) {
   const id = SEARCH_ENGINES[engine] ? engine : DEFAULT_ENGINE;
   const e = SEARCH_ENGINES[id];
+  const c = country || TT;
   let q = String(text);
   let extra = '';
-  if (local && !e.ai) {
-    if (id === 'google') extra = '&gl=tt';
-    else if (id === 'bing') extra = '&cc=TT';
-    else if (!/\b(trinidad|tobago|t&t)\b/i.test(q)) q = `${q} Trinidad and Tobago`;
+  if (local && !e.ai && /^[A-Z]{2}$/.test(c.code)) {
+    if (id === 'google') extra = `&gl=${c.code.toLowerCase()}`;
+    else if (id === 'bing') extra = `&cc=${c.code}`;
+    else if (!c.nameRe.test(q)) q = `${q} ${c.name}`;
   }
   return `${e.url}?q=${encodeURIComponent(q)}${extra}`;
 }
