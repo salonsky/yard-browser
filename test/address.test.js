@@ -49,3 +49,15 @@ test('the chosen search engine is used', () => {
   assert.equal(resolveInput('weather', 'duckduckgo'), 'https://duckduckgo.com/?q=weather');
   assert.ok(resolveInput('weather', 'nonsense').startsWith(SEARCH_ENGINES.brave.url));
 });
+
+test('local search boost', () => {
+  const { searchUrl, isLocal } = require('../src/address');
+  assert.ok(isLocal('barbers near me'));
+  assert.ok(isLocal('hardware in Arima'));
+  assert.ok(!isLocal('python tutorial'));
+  assert.strictEqual(searchUrl('barbers near me', 'google', true), 'https://www.google.com/search?q=barbers%20near%20me&gl=tt');
+  assert.strictEqual(searchUrl('barbers near me', 'bing', true), 'https://www.bing.com/search?q=barbers%20near%20me&cc=TT');
+  assert.strictEqual(searchUrl('barbers near me', 'brave', true), 'https://search.brave.com/search?q=barbers%20near%20me%20Trinidad%20and%20Tobago');
+  assert.strictEqual(searchUrl('doubles in Trinidad', 'brave', true), 'https://search.brave.com/search?q=doubles%20in%20Trinidad');
+  assert.strictEqual(searchUrl('x', 'brave'), 'https://search.brave.com/search?q=x');
+});

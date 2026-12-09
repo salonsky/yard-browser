@@ -20,9 +20,27 @@ const SEARCH_ENGINES = {
 
 const DEFAULT_ENGINE = 'brave';
 
-function searchUrl(text, engine) {
-  const e = SEARCH_ENGINES[engine] || SEARCH_ENGINES[DEFAULT_ENGINE];
-  return `${e.url}?q=${encodeURIComponent(text)}`;
+// Places and words that make a search about Trinidad and Tobago.
+const TT_WORDS = /\b(trinidad|tobago|t&t|trini|port of spain|pos|arima|chaguanas|san fernando|scarborough|couva|sangre grande|point fortin|diego martin|tunapuna|curepe|st\.? augustine|maraval|westmoorings|princes town|penal|siparia|marabella|claxton bay|carenage|laventille|morvant|barataria|el socorro|piarco|valencia|mayaro|toco|cedros|crown point|plymouth)\b/i;
+const NEAR = /\b(near me|nearby|close to me|open now|deliver(y|s)? to)\b/i;
+
+function isLocal(text) {
+  return NEAR.test(text) || TT_WORDS.test(text);
+}
+
+// local: favour Trinidad and Tobago results. Google and Bing take a country;
+// for Brave and DuckDuckGo the country is added to the words searched.
+function searchUrl(text, engine, local = false) {
+  const id = SEARCH_ENGINES[engine] ? engine : DEFAULT_ENGINE;
+  const e = SEARCH_ENGINES[id];
+  let q = String(text);
+  let extra = '';
+  if (local && !e.ai) {
+    if (id === 'google') extra = '&gl=tt';
+    else if (id === 'bing') extra = '&cc=TT';
+    else if (!/\b(trinidad|tobago|t&t)\b/i.test(q)) q = `${q} Trinidad and Tobago`;
+  }
+  return `${e.url}?q=${encodeURIComponent(q)}${extra}`;
 }
 
 function resolveInput(raw, engine) {
@@ -49,4 +67,5 @@ function looksLikeAddress(raw) {
   return !!text && !/^\S+\s/.test(text) && resolveInput(text, 'brave').indexOf('https://search.brave.com/search') !== 0;
 }
 
-module.exports = { looksLikeAddress, resolveInput, searchUrl, SEARCH_ENGINES, DEFAULT_ENGINE };
+module.exports = {
+  isLocal, looksLikeAddress, resolveInput, searchUrl, SEARCH_ENGINES, DEFAULT_ENGINE };

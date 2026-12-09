@@ -112,6 +112,7 @@ if (location.protocol === 'file:') {
     onAnswerEvent: (cb) => ipcRenderer.on('answer:event', (_e, m) => cb(m)),
     setAnswerHeight: (h) => call('search:answer-height', h),
     askAnswer: () => call('search:ask'),
+    setLocalSearch: (on) => call('search:local', on),
     openResult: (url, background) => call('search:open-result', url, background),
     cardAction: (what) => call('search:card-action', what),
     onSearchGeometry: (cb) => ipcRenderer.on('search:geometry', (_e, g) => cb(g)),

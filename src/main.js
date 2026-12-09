@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { Store } = require('./store');
-const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
+const { resolveInput, searchUrl, looksLikeAddress, isLocal, SEARCH_ENGINES } = require('./address');
 const { isBlockedHost } = require('./blocklist');
 const { CITIES } = require('./cities');
 const { Vault } = require('./vault');
@@ -90,6 +90,7 @@ const DEFAULT_SETTINGS = {
   aiAnswers: 'questions',
   bank: 'none',
   localNews: true,
+  localBoost: 'auto',
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -179,6 +180,7 @@ function validSetting(key, value) {
     case 'aiAnswers': return ['questions', 'always', 'button', 'off'].includes(value);
     case 'bank': return ['none', 'republic', 'firstcitizens', 'scotiabank', 'rbc'].includes(value);
     case 'localNews': return typeof value === 'boolean';
+    case 'localBoost': return ['auto', 'always', 'off'].includes(value);
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
@@ -1937,15 +1939,23 @@ function answerPlan(query) {
   return 'button';
 }
 
-async function openSearch(query) {
+// Whether a search should favour Trinidad and Tobago results.
+function wantLocal(q, override) {
+  if (typeof override === 'boolean') return override;
+  const mode = getSettings().localBoost;
+  return mode === 'always' || (mode === 'auto' && isLocal(q));
+}
+
+async function openSearch(query, localOverride) {
   const q = String(query || '').trim().slice(0, 500);
   if (!q) return;
   const engineId = getSettings().searchEngine;
+  const local = wantLocal(q, localOverride);
   const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.brave;
   hideSuggestions();
   clearTimeout(typingCloseTimer);
   ensureSearchViews();
-  const url = searchUrl(q, engineId);
+  const url = searchUrl(q, engineId, local);
   // AI answer engines are a conversation, not a list to pick from: they
   // open in the tab.
   if (engine.ai) {
@@ -1954,7 +1964,7 @@ async function openSearch(query) {
     if (t && isLive(t)) { t.view.webContents.loadURL(url).catch(() => {}); t.view.webContents.focus(); }
     return;
   }
-  searchState = { query: q, url, engineHost: hostOfUrl(engine.url) };
+  searchState = { query: q, url, engineHost: hostOfUrl(engine.url), local };
   // A soft, blurred picture of the page behind the window.
   const snapshot = searchOpen ? '' : await captureBehind();
   searchMode = 'results';
@@ -1969,7 +1979,7 @@ async function openSearch(query) {
   }
   searchOpen = true;
   layoutSearch();
-  toOverlay('search:open', { query: q, engine: engine.name, snapshot, answer: plan });
+  toOverlay('search:open', { query: q, engine: engine.name, snapshot, answer: plan, local });
   if (plan === 'auto') runAnswer(q);
   searchResults.view.webContents.loadURL(url).catch(() => {});
   setTimeout(() => {
@@ -2662,6 +2672,7 @@ function setupIpc() {
     answerHeight = v;
     if (searchOpen && searchMode === 'results') layoutSearch();
   });
+  handle('search:local', (on) => { if (searchOpen && searchState.query) openSearch(searchState.query, !!on); });
   handle('search:ask', () => { if (searchOpen && searchState.query && aiReady()) runAnswer(searchState.query); });
   handle('search:open-result', (url, background) => { if (typeof url === 'string' && isWeb(url)) chooseResult(url, !!background); });
   handle('search:card-action', (what) => {
@@ -2719,7 +2730,10 @@ function setupIpc() {
       openSearch(text);
       return;
     }
-    const url = resolveInput(text, getSettings().searchEngine);
+    let url = resolveInput(text, getSettings().searchEngine);
+    if (typeof text === 'string' && !looksLikeAddress(text) && !/^\?/.test(text.trim()) && wantLocal(text.trim())) {
+      url = searchUrl(text.trim(), getSettings().searchEngine, true);
+    }
     const tab = activeTab();
     if (!url || !tab) return;
     closeSearch();

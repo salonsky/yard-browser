@@ -26,6 +26,7 @@ function render(payload) {
   $('searchEngine').value = values.searchEngine;
   $('aiAnswers').value = values.aiAnswers;
   $('bank').value = values.bank;
+  $('localBoost').value = values.localBoost;
   $('localNews').checked = values.localNews;
   $('bookmarksBar').checked = values.bookmarksBar;
   $('compactSidebar').checked = values.compactSidebar;
@@ -43,7 +44,7 @@ function render(payload) {
   $('about').textContent = `Yard Browser ${version}`;
 }
 
-for (const id of ['theme', 'searchEngine', 'city', 'aiAnswers', 'bank']) {
+for (const id of ['theme', 'searchEngine', 'city', 'aiAnswers', 'bank', 'localBoost']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.value));
 }
 $('secureDns').addEventListener('change', (e) => window.yard.setSetting('secureDns', e.target.value));

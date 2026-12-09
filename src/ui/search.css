@@ -165,3 +165,10 @@ footer .when-typing, .typing footer .when-results { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #orb i, #found b, .ans-label, #card, .src { animation: none !important; }
 }
+
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line-strong, rgba(255,255,255,.14));
+  background: transparent; color: var(--muted); font: 500 12.5px var(--font-body); cursor: pointer; white-space: nowrap; }
+.chip svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.chip:hover { color: var(--text); border-color: var(--accent); }
+.chip.on { color: var(--accent-strong, var(--accent)); background: var(--accent-soft); border-color: var(--accent-ring); }
+.typing .chip { visibility: hidden; }

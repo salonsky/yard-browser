@@ -308,6 +308,8 @@
     current = m.query;
     root.classList.remove('typing', 'settled');
     resetAnswer(m.answer);
+    $('local').classList.toggle('on', !!m.local);
+    $('local').setAttribute('aria-pressed', String(!!m.local));
     $('q').readOnly = false;
     $('engine2').textContent = m.engine;
     $('q').value = m.query;
@@ -332,6 +334,7 @@
   $('close').addEventListener('click', close);
   $('backdrop').addEventListener('mousedown', close);
   $('full').addEventListener('click', () => window.yard.searchFull());
+  $('local').addEventListener('click', () => window.yard.setLocalSearch(!$('local').classList.contains('on')));
   $('again').addEventListener('submit', (e) => {
     e.preventDefault();
     const q = $('q').value.trim();
