@@ -477,3 +477,16 @@ body.private #private-badge { display: inline-flex; }
 #bookmarks .bm img { width: 16px; height: 16px; flex: none; border-radius: 3px; }
 #bookmarks .bm .globe { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; }
 #bookmarks .bm span { overflow: hidden; text-overflow: ellipsis; }
+
+/* Translate pill in the address field */
+#translate { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; margin-right: 4px; flex: none;
+  border: 1px solid var(--accent-ring); border-radius: 8px; background: var(--accent-soft); color: var(--accent-strong, var(--accent));
+  font: 600 12px var(--font-body); cursor: pointer; white-space: nowrap; }
+#translate[hidden] { display: none; }
+#translate svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#translate.working svg { animation: trpulse 1s ease-in-out infinite; }
+#translate.error { color: #E8968E; border-color: rgba(232, 150, 142, .4); background: rgba(232, 150, 142, .08); }
+#translate.done { background: transparent; }
+@keyframes trpulse { 50% { opacity: .35; } }
+#field #translate { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); margin: 0; height: 24px; }
+body.translating #address { padding-right: 150px; }

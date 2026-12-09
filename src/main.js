@@ -24,6 +24,7 @@ const addr = require('./addresses');
 const chromeSession = require('./chromeSession');
 const instant = require('./instant');
 const favicons = require('./favicons');
+const tr = require('./translate');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
@@ -295,6 +296,10 @@ function snapshot() {
     chromeHeight: chromeHeightCss(),
     sidebarWidth: sidebarWidthCss(),
     security: /^https:/i.test(url) ? 'secure' : (/^http:/i.test(url) ? 'insecure' : ''),
+    translate: active && active.translate ? {
+      state: active.translate.state, name: active.translate.name,
+      done: active.translate.done || 0, total: active.translate.total || 0, msg: active.translate.msg || '',
+    } : null,
     assistantOpen,
     bereanOpen,
     searchOpen,
@@ -475,6 +480,8 @@ function wire(tab) {
     if (isWeb(url) && !tab.private) addHistory(url, wc.getTitle());
     clearSitePrompts(tab);
     if (fillTarget === wc) hideFill(true);
+    if (tab.translate && tab.translate.run) tab.translate.run.cancelled = true;
+    tab.translate = null;
     maybeOfferSave(tab);
     push();
   });
@@ -494,6 +501,7 @@ function wire(tab) {
   // Yard's own pages get the current settings as soon as they load.
   wc.on('did-finish-load', () => {
     if (isInternal(wc.getURL())) wc.send('settings', settingsPayload());
+    else if (isWeb(wc.getURL())) detectLanguage(tab);
   });
 
   // Links that ask for a new window open as a new tab instead.
@@ -555,6 +563,8 @@ function wire(tab) {
           click: () => wc.navigationHistory.goForward(),
         },
         { label: 'Reload', click: () => wc.reload() },
+        ...(isWeb(wc.getURL()) ? [{ label: tab.translate && tab.translate.state === 'done' ? 'Show original' : 'Translate to English',
+          click: () => (tab.translate && tab.translate.state === 'done' ? showOriginal(tab) : translatePage(tab)) }] : []),
       );
     }
     items.push({ type: 'separator' }, {
@@ -855,6 +865,102 @@ async function exportData(what) {
     return { ok: false, error: 'Couldn’t save the file there.' };
   }
   return { ok: true, count, file: path.basename(filePath) };
+}
+
+// ------------------------------------------------------------ translate
+
+const TRANSLATE_TO = 'en';
+
+async function detectLanguage(tab) {
+  if (!isLive(tab)) return;
+  const wc = tab.view.webContents;
+  let lang = '';
+  try { lang = await wc.executeJavaScriptInIsolatedWorld(tr.WORLD, [{ code: tr.LANG }]); } catch (_) { return; }
+  if (!lang || !/^[a-z]{2,3}$/.test(lang) || lang === TRANSLATE_TO || (tab.translate && tab.translate.state !== 'offer')) return;
+  tab.translate = { state: 'offer', lang, name: tr.languageName(lang) };
+  if (tab === activeTab()) push();
+}
+
+async function translatePage(tab = activeTab()) {
+  if (!tab || !isLive(tab)) return;
+  const wc = tab.view.webContents;
+  const url = wc.getURL();
+  if (!isWeb(url)) return;
+  const t = tab.translate || (tab.translate = { lang: '', name: '' });
+  if (t.state === 'working') return;
+  if (!aiReady()) {
+    Object.assign(t, { state: 'error', msg: 'Translating uses your AI. Add your AI key in Settings → AI.' });
+    push();
+    return;
+  }
+  const run = { cancelled: false };
+  Object.assign(t, { state: 'working', done: 0, total: 0, msg: '', run });
+  push();
+  let collected;
+  try { collected = await wc.executeJavaScriptInIsolatedWorld(tr.WORLD, [{ code: tr.COLLECT }]); } catch (_) { collected = null; }
+  const items = collected && Array.isArray(collected.items) ? collected.items : [];
+  if (!items.length) { Object.assign(t, { state: 'error', msg: 'No text to translate on this page.' }); push(); return; }
+  const parts = tr.batches(items);
+  t.total = parts.length;
+  const d = aiData();
+  const key = aiKey(d.provider);
+  const model = d.models[d.provider];
+  const target = tr.languageName(TRANSLATE_TO);
+  let failed = 0;
+  const worker = async () => {
+    while (parts.length && !run.cancelled) {
+      const part = parts.shift();
+      let reply = '';
+      try {
+        await ai.streamChat({
+          provider: d.provider, key, model, system: tr.prompt(target),
+          messages: [{ role: 'user', content: JSON.stringify(part.items) }],
+          onText: (x) => { reply += x; }, fetchFn: net.fetch,
+        });
+      } catch (err) {
+        failed += 1;
+        if (err instanceof ai.AiError) t.msg = err.message;
+      }
+      const out = tr.parseReply(reply, part.items.length);
+      if (out && !run.cancelled && !wc.isDestroyed() && wc.getURL() === url) {
+        try { await wc.executeJavaScriptInIsolatedWorld(tr.WORLD, [{ code: tr.applyScript(part.start, out) }]); } catch (_) { failed += 1; }
+      } else if (!out) failed += 1;
+      t.done += 1;
+      if (tab === activeTab()) push();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (run.cancelled || tab.translate !== t) return;
+  t.run = null;
+  if (failed >= t.total) Object.assign(t, { state: 'error', msg: t.msg || 'The translation didn’t work. Try again.' });
+  else Object.assign(t, { state: 'done', msg: failed ? 'Some parts of the page couldn’t be translated.' : '' });
+  push();
+}
+
+async function showOriginal(tab = activeTab()) {
+  if (!tab || !isLive(tab) || !tab.translate) return;
+  if (tab.translate.run) tab.translate.run.cancelled = true;
+  try { await tab.view.webContents.executeJavaScriptInIsolatedWorld(tr.WORLD, [{ code: tr.RESTORE }]); } catch (_) { /* page gone */ }
+  Object.assign(tab.translate, { state: 'offer', run: null, msg: '' });
+  push();
+}
+
+// Text of the open (non-private) tabs, for "compare my tabs".
+async function openTabsText() {
+  const out = [];
+  for (const t of tabs) {
+    if (out.length >= 6 || t.private || !isLive(t)) continue;
+    const wc = t.view.webContents;
+    if (!isWeb(wc.getURL())) continue;
+    try {
+      const r = await wc.executeJavaScriptInIsolatedWorld(999, [{
+        code: `({ title: document.title, url: location.href,
+          text: (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').slice(0, 7000) })`,
+      }]);
+      if (r && r.text) out.push(r);
+    } catch (_) { /* skip this tab */ }
+  }
+  return out;
 }
 
 // --------------------------------------------------------- find on page
@@ -1416,7 +1522,13 @@ async function aiAsk(sender, id, messages, usePage) {
   const list = cleanMessages(messages);
   if (!key || !model) { send({ type: 'error', text: 'Add your AI key in Settings → AI first.' }); return; }
   if (!list) { send({ type: 'error', text: 'Nothing to ask.' }); return; }
-  if (usePage) {
+  if (usePage === 'tabs') {
+    const pages = await openTabsText();
+    if (pages.length < 2) { send({ type: 'error', text: 'Open two or more websites in tabs first, then ask me to compare them.' }); return; }
+    const last = list[list.length - 1];
+    last.content = `${last.content}\n\n--- My open tabs ---\n${pages.map((p, i) => `\n[Tab ${i + 1}] ${p.title}\nAddress: ${p.url}\n${p.text}`).join('\n')}`;
+    send({ type: 'page', text: `${pages.length} open tabs` });
+  } else if (usePage) {
     const page = await activePageText();
     if (!page) { send({ type: 'error', text: 'Open a website in the current tab first, then ask about it.' }); return; }
     const last = list[list.length - 1];
@@ -2362,6 +2474,8 @@ function setupIpc() {
     if (t) t.view.webContents.loadURL(u.href).catch(() => {});
   });
   handle('data:export', (what) => exportData(what));
+  handle('translate:run', () => { translatePage(); });
+  handle('translate:original', () => { showOriginal(); });
   handle('find:open', () => openFind());
   handle('find:close', () => closeFind());
   handle('find:query', (text, direction) => findQuery(text, direction === 'back' ? 'back' : (direction === 'next' ? 'next' : '')));
@@ -2409,7 +2523,7 @@ function setupIpc() {
   });
   ipcMain.handle('ai:ask', (e, id, messages, usePage) => {
     if (!trusted(e) || typeof id !== 'string' || id.length > 60) return false;
-    aiAsk(e.sender, id, messages, !!usePage);
+    aiAsk(e.sender, id, messages, usePage === 'tabs' ? 'tabs' : !!usePage);
     return true;
   });
   handle('ai:stop', (id) => { const c = aiRequests.get(id); if (c) c.abort(); });
@@ -2618,6 +2732,7 @@ function mainMenuItems() {
     { type: 'separator' },
     { label: 'Find on page…', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
     { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
+    { label: 'Translate page to English', click: () => translatePage() },
     { type: 'separator' },
     { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
     { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },

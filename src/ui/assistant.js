@@ -111,7 +111,7 @@ async function ask(text, usePage) {
   el.append(body);
   current = { id: `a${Date.now()}${Math.random().toString(36).slice(2, 8)}`, raw: '', el, body };
   setBusy(true);
-  const ok = await window.yard.askAi(current.id, history, !!usePage);
+  const ok = await window.yard.askAi(current.id, history, usePage === 'tabs' ? 'tabs' : !!usePage);
   if (!ok) finish('error', 'The assistant could not start.');
 }
 
@@ -155,7 +155,7 @@ window.yard.onAiEvent((m) => {
   if (m.type === 'page') {
     const note = document.createElement('div');
     note.className = 'msg note';
-    note.textContent = `Read the page: ${m.text}`;
+    note.textContent = / open tabs$/.test(m.text) ? `Read your ${m.text}` : `Read the page: ${m.text}`;
     chat.insertBefore(note, current.el);
   } else if (m.type === 'text') {
     current.raw += m.text;
@@ -194,13 +194,14 @@ sendBtn.addEventListener('click', submit);
 const PROMPTS = {
   summary: ['Summarise this page in a few short points. Tell me what matters most for me.', true],
   explain: ['Explain this page simply, like you would to a friend.', true],
+  compare: ['Compare what my open tabs offer. Put the main differences side by side (price, features, pros and cons where they apply), then tell me which one fits me best and why.', 'tabs'],
   caption: ['Write an Instagram caption with a few hashtags for: '],
   reply: ['Write a friendly, professional reply to this customer message:\n'],
 };
 for (const btn of document.querySelectorAll('[data-act]')) {
   btn.addEventListener('click', () => {
     const [text, usePage] = PROMPTS[btn.dataset.act];
-    if (usePage) ask(text, true);
+    if (usePage) ask(text, usePage);
     else { input.value = text; grow(); input.focus(); input.setSelectionRange(text.length, text.length); }
   });
 }

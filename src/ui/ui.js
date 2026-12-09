@@ -207,6 +207,7 @@ function render() {
   renderBookmarks();
   document.body.classList.toggle('private', !!state.private);
   renderFind();
+  renderTranslate();
 
   $('back').disabled = !state.canGoBack;
   $('forward').disabled = !state.canGoForward;
@@ -432,6 +433,28 @@ window.yard.onSuggestPicked((i) => {
   if (item) openText(item.value);
 });
 window.addEventListener('resize', () => { if (sug.shown) showSug(); });
+
+// ---- Translate
+const trBtn = $('translate');
+function renderTranslate() {
+  const t = state.translate;
+  trBtn.hidden = !t;
+  document.body.classList.toggle('translating', !!t);
+  if (!t) return;
+  const label = trBtn.querySelector('span');
+  trBtn.className = t.state;
+  if (t.state === 'offer') { label.textContent = 'Translate'; trBtn.title = `This page is in ${t.name || 'another language'}. Translate it to English with your AI.`; }
+  else if (t.state === 'working') { label.textContent = t.total ? `Translating ${Math.round((100 * t.done) / t.total)}%` : 'Translating…'; trBtn.title = 'Translating this page'; }
+  else if (t.state === 'done') { label.textContent = 'Show original'; trBtn.title = t.msg || `Translated from ${t.name || 'another language'}`; }
+  else { label.textContent = 'Translate'; trBtn.title = t.msg; }
+}
+trBtn.addEventListener('click', () => {
+  const t = state.translate;
+  if (!t) return;
+  if (t.state === 'done') window.yard.showOriginal();
+  else if (t.state === 'error' && /Settings/.test(t.msg || '')) window.yard.openPage('settings');
+  else if (t.state !== 'working') window.yard.translate();
+});
 
 // ---- Find on page
 const findQ = $('find-q');

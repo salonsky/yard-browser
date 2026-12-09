@@ -72,6 +72,8 @@ if (location.protocol === 'file:') {
     reopenTab: () => call('tab:reopen'),
     newPrivateTab: () => call('tab:private'),
     print: () => call('print'),
+    translate: () => call('translate:run'),
+    showOriginal: () => call('translate:original'),
     exportData: (what) => call('data:export', what),
     suggestLocal: (text) => call('suggest:local', text),
     suggestRemote: (text) => call('suggest:remote', text),
