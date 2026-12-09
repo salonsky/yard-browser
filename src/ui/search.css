@@ -10,7 +10,8 @@ body { font: 13px var(--font-body); color: var(--text); -webkit-font-smoothing: 
 #panel { position: fixed; display: flex; flex-direction: column; box-sizing: border-box;
   background: var(--card); border: 1px solid var(--accent-ring); border-radius: 18px; overflow: hidden;
   box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.03) inset;
-  opacity: 0; transform: translateY(36px) scale(.97); transition: transform .34s cubic-bezier(.2,.8,.2,1), opacity .26s ease; }
+  opacity: 0; transform: translateY(36px) scale(.97);
+  transition: transform .34s cubic-bezier(.2,.8,.2,1), opacity .26s ease, height .32s cubic-bezier(.2,.8,.2,1); }
 .open #panel { opacity: 1; transform: none; }
 .closing #panel { opacity: 0; transform: scale(1.04); transition-duration: .18s; }
 .closing #backdrop { opacity: 0; transition-duration: .18s; }
@@ -53,3 +54,28 @@ footer { padding: 0 16px; display: block; box-sizing: border-box; line-height: 3
 footer b { color: var(--text); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) { #panel, #backdrop { transition: none; } .loading #ring .arc, .glow { animation: none; } }
+
+/* Typing: suggestions inside the window */
+#sugs { list-style: none; margin: 0; padding: 10px; display: none; position: absolute; inset: 0; overflow: hidden; }
+.typing #sugs { display: block; }
+.typing #loading { display: none; }
+#sugs li { display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 14px; border-radius: 10px; cursor: pointer;
+  font-size: 14.5px; animation: rise .22s ease both; }
+#sugs li:nth-child(2) { animation-delay: .02s; } #sugs li:nth-child(3) { animation-delay: .04s; }
+#sugs li:nth-child(4) { animation-delay: .06s; } #sugs li:nth-child(5) { animation-delay: .08s; }
+#sugs li:nth-child(n+6) { animation-delay: .1s; }
+.settled #sugs li { animation: none; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+#sugs li.sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+#sugs li:hover:not(.sel) { background: rgba(255, 255, 255, .04); }
+#sugs svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#sugs li.sel svg, #sugs li.bookmark svg, #sugs li.ai svg { stroke: var(--accent); }
+#sugs .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--text); }
+#sugs .t span { color: var(--muted); }
+#sugs .t b { font-weight: 600; }
+#sugs .sub { margin-left: auto; padding-left: 14px; color: var(--muted); opacity: .8; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.typing #ring { animation: breatheRing 2s ease-in-out infinite; }
+@keyframes breatheRing { 50% { filter: drop-shadow(0 0 10px var(--accent-ring)); } }
+.typing #full { visibility: hidden; }
+footer .when-typing, .typing footer .when-results { display: none; }
+.typing footer .when-typing { display: inline; }

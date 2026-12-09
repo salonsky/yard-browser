@@ -57,6 +57,7 @@ function apply(payload) {
   $('q').placeholder = `Search ${engine.name} or enter a website`;
 
   $('welcome').hidden = !!values.importOffered;
+  searchWindowOn = values.searchWindow !== false;
 
   if (values.weather) {
     const city = options.cities.find((c) => c.id === values.city) || options.cities[0];
@@ -130,8 +131,17 @@ function openItem(value) {
   if (value && value.trim()) window.yard.go(value.trim());
 }
 
+let searchWindowOn = true;
 qBox.addEventListener('input', async () => {
   const typed = qBox.value;
+  // With the Yard Search window on, typing here moves to the address bar,
+  // where the window opens and shows suggestions as you type.
+  if (searchWindowOn && typed.trim()) {
+    window.yard.typeInAddress(typed);
+    clearTimeout(qBox.clearLater);
+    qBox.clearLater = setTimeout(() => { qBox.value = ''; }, 1500);
+    return;
+  }
   const seq = ++ntSug.seq;
   ntSug.typed = typed;
   ntSug.selected = -1;

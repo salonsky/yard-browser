@@ -15,7 +15,8 @@ if (location.protocol === 'file:') {
 
     getState: () => call('state:get'),
     onState: (cb) => ipcRenderer.on('state', (_e, s) => cb(s)),
-    onFocusAddress: (cb) => ipcRenderer.on('focus-address', () => cb()),
+    onFocusAddress: (cb) => ipcRenderer.on('focus-address', (_e, text) => cb(text)),
+    typeInAddress: (text) => call('address:type', text),
 
     newTab: () => call('tab:new'),
     zoom: (dir) => call('zoom:step', dir),
@@ -95,6 +96,9 @@ if (location.protocol === 'file:') {
     searchAgain: (q) => call('search:query', q),
     onSearchOpen: (cb) => ipcRenderer.on('search:open', (_e, m) => cb(m)),
     onSearchReady: (cb) => ipcRenderer.on('search:ready', () => cb()),
+    onSearchTyping: (cb) => ipcRenderer.on('search:typing', (_e, m) => cb(m)),
+    onSearchSnapshot: (cb) => ipcRenderer.on('search:snapshot', (_e, s) => cb(s)),
+    onSearchClosed: (cb) => ipcRenderer.on('search:closed', () => cb()),
     onSearchGeometry: (cb) => ipcRenderer.on('search:geometry', (_e, g) => cb(g)),
     openAssistant: (question) => call('assistant:open', question),
     onAssistantAsk: (cb) => ipcRenderer.on('assistant:ask', (_e, q) => cb(q)),

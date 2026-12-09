@@ -110,6 +110,11 @@ let searchOverlay = null;
 let searchResults = null;
 let searchState = { query: '', url: '', engineHost: '' };
 let searchOverlayReady = false;
+// 'typing': the window shows suggestions while you type; 'results': the
+// search engine's page.
+let searchMode = 'results';
+let typingRows = 0;
+let typingCloseTimer = null;
 let searchPending = []; // messages for the overlay before it has loaded
 let suggestView = null; // drop-down under the address bar
 let suggestShown = false;
@@ -1425,7 +1430,12 @@ function searchArea() {
 function searchGeometry() {
   const a = searchArea();
   const pw = Math.max(320, Math.min(1000, a.w - 56));
-  const ph = Math.max(240, a.h - 48);
+  const full = Math.max(240, a.h - 48);
+  // While typing, the window is just big enough for the suggestions; it
+  // grows to full size when the results come.
+  const ph = searchMode === 'typing'
+    ? Math.min(full, SEARCH_HEADER + SEARCH_FOOTER + 20 + Math.max(1, typingRows) * 46)
+    : full;
   const px = Math.round((a.w - pw) / 2);
   const py = 24;
   return {
@@ -1441,7 +1451,7 @@ function layoutSearch() {
   searchOverlay.setBounds({ x: g.area.x, y: g.area.y, width: g.area.w, height: g.area.h });
   win.contentView.addChildView(searchOverlay);
   toOverlay('search:geometry', { panel: g.panel, header: SEARCH_HEADER, footer: SEARCH_FOOTER });
-  if (searchResults && searchResults.shown) {
+  if (searchResults && searchResults.shown && searchMode === 'results') {
     searchResults.view.setBounds(g.results);
     win.contentView.addChildView(searchResults.view);
   }
@@ -1504,7 +1514,7 @@ function ensureSearchViews() {
     wc.on('will-redirect', intercept);
     wc.on('before-input-event', (_e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') closeSearch(); });
     const reveal = () => {
-      if (!searchOpen || !searchResults || searchResults.shown) return;
+      if (!searchOpen || searchMode !== 'results' || !searchResults || searchResults.shown) return;
       searchResults.shown = true;
       layoutSearch();
       toOverlay('search:ready');
@@ -1517,24 +1527,55 @@ function ensureSearchViews() {
   }
 }
 
+// The picture of the page behind, blurred in the window's background.
+async function captureBehind() {
+  const t = activeTab();
+  if (!t || !isLive(t)) return '';
+  try {
+    const img = await t.view.webContents.capturePage();
+    if (!img.isEmpty()) return `data:image/jpeg;base64,${img.resize({ width: 900 }).toJPEG(55).toString('base64')}`;
+  } catch (_) { /* no picture, plain dim background */ }
+  return '';
+}
+
+// Typing in the address bar opens the Yard Search window straight away,
+// with the suggestions inside it.
+function typeSearch(payload) {
+  clearTimeout(typingCloseTimer);
+  const items = payload.items.slice(0, 9);
+  const engine = SEARCH_ENGINES[getSettings().searchEngine] || SEARCH_ENGINES.brave;
+  ensureSearchViews();
+  const first = !searchOpen;
+  if (searchResults.shown) {
+    searchResults.shown = false;
+    try { win.contentView.removeChildView(searchResults.view); } catch (_) { /* hidden */ }
+  }
+  searchMode = 'typing';
+  typingRows = items.length;
+  searchOpen = true;
+  layoutSearch();
+  toOverlay('search:typing', {
+    query: String(payload.query || ''), items, selected: Number(payload.selected), engine: engine.name, first,
+  });
+  if (first) {
+    captureBehind().then((snap) => { if (snap && searchOpen) toOverlay('search:snapshot', snap); });
+    push();
+  }
+}
+
 async function openSearch(query) {
   const q = String(query || '').trim().slice(0, 500);
   if (!q) return;
   const engineId = getSettings().searchEngine;
   const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.brave;
   hideSuggestions();
+  clearTimeout(typingCloseTimer);
   ensureSearchViews();
   const url = searchUrl(q, engineId);
   searchState = { query: q, url, engineHost: hostOfUrl(engine.url) };
   // A soft, blurred picture of the page behind the window.
-  let snapshot = '';
-  const t = activeTab();
-  if (t && !searchOpen) {
-    try {
-      const img = await t.view.webContents.capturePage();
-      if (!img.isEmpty()) snapshot = `data:image/jpeg;base64,${img.resize({ width: 900 }).toJPEG(55).toString('base64')}`;
-    } catch (_) { /* no picture, plain dim background */ }
-  }
+  const snapshot = searchOpen ? '' : await captureBehind();
+  searchMode = 'results';
   if (searchResults.shown) {
     searchResults.shown = false;
     try { win.contentView.removeChildView(searchResults.view); } catch (_) { /* hidden */ }
@@ -1544,7 +1585,7 @@ async function openSearch(query) {
   toOverlay('search:open', { query: q, engine: engine.name, snapshot });
   searchResults.view.webContents.loadURL(url).catch(() => {});
   setTimeout(() => {
-    if (searchOpen && searchResults && !searchResults.shown && searchState.url === url) {
+    if (searchOpen && searchMode === 'results' && searchResults && !searchResults.shown && searchState.url === url) {
       searchResults.shown = true;
       layoutSearch();
       toOverlay('search:ready');
@@ -1553,9 +1594,11 @@ async function openSearch(query) {
   push();
 }
 
-function closeSearch() {
+function closeSearch(focusTab = true) {
+  clearTimeout(typingCloseTimer);
   if (!searchOpen) return;
   searchOpen = false;
+  searchMode = 'results';
   for (const v of [searchResults && searchResults.view, searchOverlay]) {
     if (v) { try { win.contentView.removeChildView(v); } catch (_) { /* hidden */ } }
   }
@@ -1563,8 +1606,9 @@ function closeSearch() {
     searchResults.shown = false;
     searchResults.view.webContents.loadURL('about:blank').catch(() => {});
   }
+  toOverlay('search:closed');
   const t = activeTab();
-  if (t) t.view.webContents.focus();
+  if (t && focusTab && isLive(t)) t.view.webContents.focus();
   push();
 }
 
@@ -1667,6 +1711,11 @@ function ensureSuggestView() {
 
 function showSuggestions(payload) {
   if (!payload || !Array.isArray(payload.items) || !payload.rect) return;
+  if (getSettings().searchWindow && !payload.small) {
+    if (suggestShown) { suggestShown = false; try { win.contentView.removeChildView(suggestView); } catch (_) { /* hidden */ } }
+    typeSearch(payload);
+    return;
+  }
   const view = ensureSuggestView();
   const items = payload.items.slice(0, 10);
   const scale = uiScale();
@@ -1685,6 +1734,12 @@ function showSuggestions(payload) {
 }
 
 function hideSuggestions() {
+  // The typing window closes a moment later, so pressing Enter on a search
+  // can turn it straight into the results instead of closing and reopening.
+  if (searchOpen && searchMode === 'typing') {
+    clearTimeout(typingCloseTimer);
+    typingCloseTimer = setTimeout(() => { if (searchMode === 'typing') closeSearch(false); }, 220);
+  }
   if (!suggestView || !suggestShown) return;
   suggestShown = false;
   try { win.contentView.removeChildView(suggestView); } catch (_) { /* not shown */ }
@@ -1845,6 +1900,12 @@ function setupIpc() {
   handle('assistant:toggle', () => toggleAssistant());
   handle('berean:toggle', () => toggleBerean());
   handle('search:close', () => closeSearch());
+  // Typing in the start page's search box carries on in the address bar.
+  handle('address:type', (text) => {
+    if (typeof text !== 'string' || !win) return;
+    win.webContents.focus();
+    win.webContents.send('focus-address', text.slice(0, 2000));
+  });
   handle('search:full', () => {
     const url = searchState.url && isWeb(searchState.url) ? searchState.url : '';
     closeSearch();
@@ -2075,6 +2136,7 @@ function buildMenu() {
         { label: 'Find Previous', accelerator: 'Shift+F3', click: () => { const t = activeTab(); if (t && t.find) findQuery(t.find.text, 'back'); } },
         { label: 'Print', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
         { label: 'Focus Address Bar', accelerator: 'CmdOrCtrl+L', click: () => sendToUi('focus-address') },
+        { label: 'Search', accelerator: 'CmdOrCtrl+K', visible: false, click: () => sendToUi('focus-address') },
         { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => toggleBookmark() },
         { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
         { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },

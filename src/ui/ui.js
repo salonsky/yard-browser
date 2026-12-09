@@ -266,8 +266,16 @@ function renderSiteBar() {
   }
 }
 
-function focusAddress() {
+function focusAddress(text) {
   address.focus();
+  if (typeof text === 'string' && text) {
+    // Handed over from the start page's search box: keep typing here.
+    handoffAt = Date.now();
+    if (!address.value || text.startsWith(address.value) || !sug.typed) address.value = text;
+    address.setSelectionRange(address.value.length, address.value.length);
+    updateSuggestions(false);
+    return;
+  }
   address.select();
 }
 
@@ -377,7 +385,8 @@ function openText(text) {
   address.blur();
 }
 
-address.addEventListener('focus', () => { address.select(); $('sec').hidden = true; $('field').classList.remove('has-sec'); });
+let handoffAt = 0;
+address.addEventListener('focus', () => { if (Date.now() - handoffAt > 800) address.select(); $('sec').hidden = true; $('field').classList.remove('has-sec'); });
 address.addEventListener('input', (e) => {
   updateSuggestions(/^insert(Text|CompositionText|FromPaste)?$/.test(e.inputType || '') && e.inputType !== 'insertFromPaste');
 });
