@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+  <title>Yard Search</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="search.css">
+</head>
+<body>
+  <div id="backdrop"><img id="snap" alt=""></div>
+  <section id="panel" aria-label="Yard Search">
+    <header>
+      <div id="ring" aria-hidden="true">
+        <svg viewBox="0 0 48 48"><circle class="track" cx="24" cy="24" r="20"/><circle class="arc" cx="24" cy="24" r="20"/><path class="y" d="M16.5 14.5 24 25v9M31.5 14.5 24 25"/></svg>
+      </div>
+      <div class="title">
+        <div class="brand">Yard Search</div>
+        <form id="again"><input id="q" spellcheck="false" autocomplete="off" aria-label="Search again"></form>
+      </div>
+      <button id="full" class="btn" title="Open these results in the tab">Open full results</button>
+      <button id="close" class="x" title="Close (Esc)" aria-label="Close">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </header>
+    <div id="body">
+      <div id="loading"><div class="glow"></div><div class="watermark">Y</div><p id="status">Searching…</p></div>
+    </div>
+    <footer>Results from <b id="engine">your search engine</b> · Pick one to open it full-size · Ctrl+click opens a new tab · Esc closes</footer>
+  </section>
+  <script src="theme.js"></script>
+  <script src="search.js"></script>
+</body>
+</html>

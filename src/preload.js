@@ -80,6 +80,13 @@ if (location.protocol === 'file:') {
     onAiEvent: (cb) => ipcRenderer.on('ai:event', (_e, m) => cb(m)),
     onAiStatus: (cb) => ipcRenderer.on('ai:status', (_e, m) => cb(m)),
     toggleAssistant: () => call('assistant:toggle'),
+    toggleBerean: () => call('berean:toggle'),
+    closeSearch: () => call('search:close'),
+    searchFull: () => call('search:full'),
+    searchAgain: (q) => call('search:query', q),
+    onSearchOpen: (cb) => ipcRenderer.on('search:open', (_e, m) => cb(m)),
+    onSearchReady: (cb) => ipcRenderer.on('search:ready', () => cb()),
+    onSearchGeometry: (cb) => ipcRenderer.on('search:geometry', (_e, g) => cb(g)),
     openAssistant: (question) => call('assistant:open', question),
     onAssistantAsk: (cb) => ipcRenderer.on('assistant:ask', (_e, q) => cb(q)),
 

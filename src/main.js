@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { Store } = require('./store');
-const { resolveInput, SEARCH_ENGINES } = require('./address');
+const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const { isBlockedHost } = require('./blocklist');
 const { CITIES } = require('./cities');
 const { Vault } = require('./vault');
@@ -71,6 +71,7 @@ const DEFAULT_SETTINGS = {
   searchSuggestions: true,
   httpsOnly: true,
   secureDns: 'automatic',
+  searchWindow: true,
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -93,6 +94,17 @@ let clientHints = null;
 let aiStore = null;
 let assistant = null; // { view, ready, queue: [] }
 let assistantOpen = false;
+const BEREAN_URL = 'https://bereanapp.org/';
+let berean = null; // { view }: bereanapp.org in the right-hand panel
+let bereanOpen = false;
+// Yard Search: an overlay (blurred page + frame) and the engine's results
+// page shown inside it. A result opens full-size only when chosen.
+let searchOpen = false;
+let searchOverlay = null;
+let searchResults = null;
+let searchState = { query: '', url: '', engineHost: '' };
+let searchOverlayReady = false;
+let searchPending = []; // messages for the overlay before it has loaded
 let suggestView = null; // drop-down under the address bar
 let suggestShown = false;
 let remoteSuggest = null; // AbortController of the last engine request
@@ -120,7 +132,8 @@ function validSetting(key, value) {
     case 'compactSidebar':
     case 'savePasswords':
     case 'searchSuggestions':
-    case 'httpsOnly': return typeof value === 'boolean';
+    case 'httpsOnly':
+    case 'searchWindow': return typeof value === 'boolean';
     case 'secureDns': return Object.prototype.hasOwnProperty.call(DNS_PROVIDERS, value);
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
@@ -238,6 +251,8 @@ function snapshot() {
     sidebarWidth: sidebarWidthCss(),
     security: /^https:/i.test(url) ? 'secure' : (/^http:/i.test(url) ? 'insecure' : ''),
     assistantOpen,
+    bereanOpen,
+    searchOpen,
     passwordPrompt: active && active.pwPrompt
       ? { host: hostOf(active.pwPrompt.origin), username: active.pwPrompt.username, mode: active.pwPrompt.mode }
       : null,
@@ -278,17 +293,20 @@ function layout() {
   const full = fullscreenTabId === active.id;
   const x = full ? 0 : sidebarWidth();
   const y = full ? 0 : chromeHeight();
-  const panel = !full && assistantOpen && assistant ? Math.min(Math.round(ASSIST_W * uiScale()), Math.max(0, w - x - 320)) : 0;
+  // One right-hand panel at a time: the assistant or Berean.
+  const side = assistantOpen && assistant ? assistant.view : (bereanOpen && berean ? berean.view : null);
+  const panel = !full && side ? Math.min(Math.round(ASSIST_W * uiScale()), Math.max(0, w - x - 320)) : 0;
   active.view.setBounds({ x, y, width: Math.max(0, w - x - panel), height: Math.max(0, h - y) });
-  if (assistant) {
-    if (panel) {
-      assistant.view.setBounds({ x: w - panel, y, width: panel, height: Math.max(0, h - y) });
-      // Keep the panel above the tab views.
-      win.contentView.addChildView(assistant.view);
+  for (const v of [assistant && assistant.view, berean && berean.view]) {
+    if (!v) continue;
+    if (panel && v === side) {
+      v.setBounds({ x: w - panel, y, width: panel, height: Math.max(0, h - y) });
+      win.contentView.addChildView(v); // above the tab views
     } else {
-      try { win.contentView.removeChildView(assistant.view); } catch (_) { /* not attached */ }
+      try { win.contentView.removeChildView(v); } catch (_) { /* not attached */ }
     }
   }
+  if (searchOpen) layoutSearch();
   if (suggestShown && suggestView) win.contentView.addChildView(suggestView);
 }
 
@@ -495,6 +513,7 @@ function createTab(url = NEWTAB_URL, activate = true) {
 function activateTab(id) {
   const tab = tabs.find((t) => t.id === id);
   if (!tab || !win) return;
+  if (id !== activeId) closeSearch();
   const prev = activeTab();
   if (prev && prev !== tab) {
     try { win.contentView.removeChildView(prev.view); } catch (_) { /* not attached */ }
@@ -1000,6 +1019,7 @@ function ensureAssistant() {
 function openAssistant(question) {
   const a = ensureAssistant();
   assistantOpen = true;
+  bereanOpen = false;
   layout();
   push();
   const q = typeof question === 'string' ? question.trim().slice(0, 4000) : '';
@@ -1008,6 +1028,200 @@ function openAssistant(question) {
     else a.queue.push(q);
   }
   a.view.webContents.focus();
+}
+
+// ------------------------------------------------------------ Yard Search
+
+const SEARCH_HEADER = 64;
+const SEARCH_FOOTER = 34;
+
+function searchArea() {
+  const [w, h] = win.getContentSize();
+  const x = sidebarWidth();
+  const y = chromeHeight();
+  return { x, y, w: Math.max(0, w - x), h: Math.max(0, h - y) };
+}
+
+function searchGeometry() {
+  const a = searchArea();
+  const pw = Math.max(320, Math.min(1000, a.w - 56));
+  const ph = Math.max(240, a.h - 48);
+  const px = Math.round((a.w - pw) / 2);
+  const py = 24;
+  return {
+    area: a,
+    panel: { x: px, y: py, w: pw, h: ph },
+    results: { x: a.x + px + 1, y: a.y + py + SEARCH_HEADER, width: pw - 2, height: Math.max(80, ph - SEARCH_HEADER - SEARCH_FOOTER) },
+  };
+}
+
+function layoutSearch() {
+  if (!searchOpen || !searchOverlay) return;
+  const g = searchGeometry();
+  searchOverlay.setBounds({ x: g.area.x, y: g.area.y, width: g.area.w, height: g.area.h });
+  win.contentView.addChildView(searchOverlay);
+  toOverlay('search:geometry', { panel: g.panel, header: SEARCH_HEADER, footer: SEARCH_FOOTER });
+  if (searchResults && searchResults.shown) {
+    searchResults.view.setBounds(g.results);
+    win.contentView.addChildView(searchResults.view);
+  }
+  if (suggestShown && suggestView) win.contentView.addChildView(suggestView);
+}
+
+function toOverlay(channel, msg) {
+  if (!searchOverlay) return;
+  if (searchOverlayReady) searchOverlay.webContents.send(channel, msg);
+  else searchPending.push([channel, msg]);
+}
+
+const hostOfUrl = (u) => { try { return new URL(u).hostname; } catch (_) { return ''; } };
+
+// Pages that belong to the search engine stay in the window (more results,
+// images, next page); anything else is a chosen result.
+function isEnginePage(url) {
+  const host = hostOfUrl(url);
+  return !!host && (host === searchState.engineHost || /^consent\./.test(host));
+}
+
+function chooseResult(url, background) {
+  if (!isWeb(url)) return;
+  if (background) { createTab(url, false); return; }
+  closeSearch();
+  const t = activeTab();
+  if (t) { t.view.webContents.loadURL(url).catch(() => {}); t.view.webContents.focus(); }
+}
+
+function ensureSearchViews() {
+  if (!searchOverlay) {
+    searchOverlay = new WebContentsView({
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    });
+    searchOverlay.setBackgroundColor('#00000000');
+    searchOverlay.webContents.on('will-navigate', (e) => e.preventDefault());
+    searchOverlay.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    searchOverlay.webContents.on('did-finish-load', () => {
+      searchOverlayReady = true;
+      for (const [ch, m] of searchPending.splice(0)) searchOverlay.webContents.send(ch, m);
+    });
+    searchOverlay.webContents.loadFile(path.join(__dirname, 'ui', 'search.html'));
+  }
+  if (!searchResults) {
+    const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    view.setBackgroundColor('#0B0E16');
+    const wc = view.webContents;
+    wireConnectionErrors(wc);
+    wc.setWindowOpenHandler(({ url, disposition }) => {
+      if (isEnginePage(url)) wc.loadURL(url).catch(() => {});
+      else chooseResult(url, disposition === 'background-tab');
+      return { action: 'deny' };
+    });
+    const intercept = (e, url) => {
+      if (isEnginePage(url) || !isWeb(url)) return;
+      e.preventDefault();
+      chooseResult(url, false);
+    };
+    wc.on('will-navigate', intercept);
+    wc.on('will-redirect', intercept);
+    wc.on('before-input-event', (_e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') closeSearch(); });
+    const reveal = () => {
+      if (!searchOpen || !searchResults || searchResults.shown) return;
+      searchResults.shown = true;
+      layoutSearch();
+      toOverlay('search:ready');
+    };
+    wc.on('dom-ready', () => setTimeout(reveal, 120));
+    wc.on('did-stop-loading', reveal);
+    wc.on('did-navigate', (_e, url) => { searchState.url = url; });
+    wc.on('did-navigate-in-page', (_e, url, main) => { if (main) searchState.url = url; });
+    searchResults = { view, shown: false };
+  }
+}
+
+async function openSearch(query) {
+  const q = String(query || '').trim().slice(0, 500);
+  if (!q) return;
+  const engineId = getSettings().searchEngine;
+  const engine = SEARCH_ENGINES[engineId] || SEARCH_ENGINES.brave;
+  hideSuggestions();
+  ensureSearchViews();
+  const url = searchUrl(q, engineId);
+  searchState = { query: q, url, engineHost: hostOfUrl(engine.url) };
+  // A soft, blurred picture of the page behind the window.
+  let snapshot = '';
+  const t = activeTab();
+  if (t && !searchOpen) {
+    try {
+      const img = await t.view.webContents.capturePage();
+      if (!img.isEmpty()) snapshot = `data:image/jpeg;base64,${img.resize({ width: 900 }).toJPEG(55).toString('base64')}`;
+    } catch (_) { /* no picture, plain dim background */ }
+  }
+  if (searchResults.shown) {
+    searchResults.shown = false;
+    try { win.contentView.removeChildView(searchResults.view); } catch (_) { /* hidden */ }
+  }
+  searchOpen = true;
+  layoutSearch();
+  toOverlay('search:open', { query: q, engine: engine.name, snapshot });
+  searchResults.view.webContents.loadURL(url).catch(() => {});
+  setTimeout(() => {
+    if (searchOpen && searchResults && !searchResults.shown && searchState.url === url) {
+      searchResults.shown = true;
+      layoutSearch();
+      toOverlay('search:ready');
+    }
+  }, 4000);
+  push();
+}
+
+function closeSearch() {
+  if (!searchOpen) return;
+  searchOpen = false;
+  for (const v of [searchResults && searchResults.view, searchOverlay]) {
+    if (v) { try { win.contentView.removeChildView(v); } catch (_) { /* hidden */ } }
+  }
+  if (searchResults) {
+    searchResults.shown = false;
+    searchResults.view.webContents.loadURL('about:blank').catch(() => {});
+  }
+  const t = activeTab();
+  if (t) t.view.webContents.focus();
+  push();
+}
+
+// ----------------------------------------------------------------- Berean
+// Berean (bereanapp.org) beside any page. Its own pages stay in the panel;
+// links to other sites open in a tab.
+function ensureBerean() {
+  if (berean) return berean;
+  const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  view.setBackgroundColor('#0B0E16');
+  const own = (url) => { try { return /(^|\.)bereanapp\.org$/i.test(new URL(url).hostname); } catch (_) { return false; } };
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    if (own(url)) view.webContents.loadURL(url).catch(() => {});
+    else if (isWeb(url)) createTab(url);
+    return { action: 'deny' };
+  });
+  view.webContents.on('will-navigate', (e, url) => {
+    if (own(url)) return;
+    e.preventDefault();
+    if (isWeb(url)) createTab(url);
+  });
+  view.webContents.loadURL(BEREAN_URL).catch(() => {});
+  berean = { view };
+  return berean;
+}
+
+function toggleBerean() {
+  if (bereanOpen) {
+    bereanOpen = false;
+  } else {
+    ensureBerean();
+    bereanOpen = true;
+    assistantOpen = false;
+  }
+  layout();
+  push();
+  if (bereanOpen) berean.view.webContents.focus();
 }
 
 function toggleAssistant() {
@@ -1234,6 +1448,15 @@ function setupIpc() {
   });
   handle('ai:stop', (id) => { const c = aiRequests.get(id); if (c) c.abort(); });
   handle('assistant:toggle', () => toggleAssistant());
+  handle('berean:toggle', () => toggleBerean());
+  handle('search:close', () => closeSearch());
+  handle('search:full', () => {
+    const url = searchState.url && isWeb(searchState.url) ? searchState.url : '';
+    closeSearch();
+    const t = activeTab();
+    if (url && t) t.view.webContents.loadURL(url).catch(() => {});
+  });
+  handle('search:query', (q) => { if (typeof q === 'string' && q.trim()) openSearch(q); });
   handle('assistant:open', (q) => openAssistant(typeof q === 'string' ? q : ''));
   handle('permission:answer', (choice) => {
     if (['allow', 'block', 'dismiss'].includes(choice)) answerPermission(choice);
@@ -1267,9 +1490,14 @@ function setupIpc() {
   handle('nav:go', (text) => {
     // "?question" in the address bar asks the assistant instead.
     if (typeof text === 'string' && /^\?\s*\S/.test(text)) { openAssistant(text.replace(/^\?\s*/, '')); return; }
+    if (typeof text === 'string' && text.trim() && getSettings().searchWindow && !looksLikeAddress(text)) {
+      openSearch(text);
+      return;
+    }
     const url = resolveInput(text, getSettings().searchEngine);
     const tab = activeTab();
     if (!url || !tab) return;
+    closeSearch();
     tab.view.webContents.loadURL(url).catch(() => {});
     tab.view.webContents.focus();
   });
@@ -1399,6 +1627,7 @@ function mainMenuItems() {
     { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
     { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
+    { label: 'Berean Bible study', click: () => toggleBerean() },
     { label: 'Passwords', click: () => openPage('passwords') },
     { label: 'Import from Chrome…', click: () => openPage('import') },
     { label: 'Settings', click: () => openPage('settings') },

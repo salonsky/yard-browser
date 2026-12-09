@@ -201,7 +201,8 @@ function render() {
   $('field').classList.toggle('has-sec', !sec.hidden);
 
   for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
-    btn.classList.toggle('active', btn.dataset.page === 'assistant' ? !!state.assistantOpen : btn.dataset.page === state.page);
+    const pg = btn.dataset.page;
+    btn.classList.toggle('active', pg === 'assistant' ? !!state.assistantOpen : pg === 'berean' ? !!state.bereanOpen : pg === state.page);
   }
   $('dl-dot').hidden = !state.activeDownloads;
 
@@ -296,9 +297,11 @@ $('theme').addEventListener('click', () => {
   window.yard.setSetting('theme', state.dark ? 'light' : 'dark');
 });
 for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
-  btn.addEventListener('click', () => (btn.dataset.page === 'assistant'
-    ? window.yard.toggleAssistant()
-    : window.yard.openPage(btn.dataset.page)));
+  btn.addEventListener('click', () => {
+    if (btn.dataset.page === 'assistant') window.yard.toggleAssistant();
+    else if (btn.dataset.page === 'berean') window.yard.toggleBerean();
+    else window.yard.openPage(btn.dataset.page);
+  });
 }
 
 // ------------------------------------------------ address bar suggestions

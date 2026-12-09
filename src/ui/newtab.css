@@ -78,3 +78,4 @@ main { flex: 1; display: flex; flex-direction: column; align-items: center; just
 #sugs li.bookmark svg, #sugs li.sel svg { stroke: #D9B77C; }
 #sugs .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #sugs .sub { color: #8994A8; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.t-be span { color: #F0D8AC; }

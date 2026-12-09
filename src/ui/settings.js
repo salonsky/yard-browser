@@ -29,6 +29,7 @@ function render(payload) {
   $('savePasswords').checked = values.savePasswords;
   $('searchSuggestions').checked = values.searchSuggestions;
   $('httpsOnly').checked = values.httpsOnly;
+  $('searchWindow').checked = values.searchWindow;
   $('secureDns').value = values.secureDns;
   $('defaultZoom').value = String(values.defaultZoom);
   $('uiScale').value = String(values.uiScale);
@@ -46,7 +47,7 @@ $('uiScale').addEventListener('change', (e) => window.yard.setSetting('uiScale',
 $('defaultZoom').addEventListener('change', (e) => window.yard.setSetting('defaultZoom', Number(e.target.value)));
 $('open-passwords').addEventListener('click', () => window.yard.openPage('passwords'));
 $('open-import').addEventListener('click', () => window.yard.openPage('import'));
-for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions', 'httpsOnly']) {
+for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions', 'httpsOnly', 'searchWindow']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.checked));
 }
 
