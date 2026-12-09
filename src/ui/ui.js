@@ -206,6 +206,7 @@ function render() {
   renderTabs();
   renderBookmarks();
   document.body.classList.toggle('private', !!state.private);
+  $('ext-actions').classList.toggle('off', !!state.private);
   document.body.classList.toggle('workmode', !!state.workMode);
   renderFind();
   renderTranslate();
@@ -490,3 +491,55 @@ window.yard.onFindFocus(() => { findQ.focus(); findQ.select(); });
 window.yard.onState((s) => { state = s; render(); });
 window.yard.onFocusAddress(focusAddress);
 window.yard.getState().then((s) => { if (s) { state = s; render(); } });
+
+// ---- Extension buttons
+if (window.yardExtensions) {
+  const box = $('ext-actions');
+  let extState = { actions: [], activeTabId: -1 };
+  const drawExtensions = () => {
+    const tabId = extState.activeTabId;
+    const ids = new Set();
+    for (const a of extState.actions) {
+      ids.add(a.id);
+      const info = { ...a, ...((a.tabs && a.tabs[tabId]) || {}) };
+      let b = box.querySelector(`[data-id="${CSS.escape(a.id)}"]`);
+      if (!b) {
+        b = document.createElement('button');
+        b.dataset.id = a.id;
+        const press = (menu) => (e) => {
+          e.preventDefault();
+          const r = b.getBoundingClientRect();
+          window.yardExtensions.press(a.id, extState.activeTabId, { x: r.left, y: r.top, width: r.width, height: r.height }, menu);
+        };
+        b.addEventListener('click', press(false));
+        b.addEventListener('contextmenu', press(true));
+        box.appendChild(b);
+      }
+      const name = typeof info.title === 'string' && info.title ? info.title : a.id;
+      b.title = name;
+      b.setAttribute('aria-label', name);
+      const src = `crx://extension-icon/${a.id}/32/2?tabId=${tabId}&partition=_self${info.iconModified ? `&t=${info.iconModified}` : ''}`;
+      if (b.dataset.src !== src) {
+        b.dataset.src = src;
+        const img = new Image();
+        img.alt = '';
+        img.onload = () => b.replaceChildren(img, ...b.querySelectorAll('.badge'));
+        img.onerror = () => {
+          const l = document.createElement('span');
+          l.className = 'letter';
+          l.textContent = name.charAt(0);
+          b.replaceChildren(l, ...b.querySelectorAll('.badge'));
+        };
+        img.src = src;
+      }
+      let badge = b.querySelector('.badge');
+      if (info.text) {
+        if (!badge) { badge = document.createElement('span'); badge.className = 'badge'; b.appendChild(badge); }
+        badge.textContent = String(info.text).slice(0, 4);
+        badge.style.background = info.color || '#666';
+      } else if (badge) badge.remove();
+    }
+    for (const b of [...box.children]) if (!ids.has(b.dataset.id)) b.remove();
+  };
+  window.yardExtensions.watch((s) => { if (s && Array.isArray(s.actions)) { extState = s; drawExtensions(); } });
+}

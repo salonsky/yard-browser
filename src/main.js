@@ -11,6 +11,8 @@ const { pathToFileURL } = require('url');
 const { Store } = require('./store');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
+const extensionsLib = require('./extensions');
+let exts = null;
 const { isBlockedHost } = require('./blocklist');
 const { CITIES } = require('./cities');
 const { Vault } = require('./vault');
@@ -629,6 +631,8 @@ function wire(tab) {
           click: () => (tab.translate && tab.translate.state === 'done' ? showOriginal(tab) : translatePage(tab)) }] : []),
       );
     }
+    const extItems = exts && !tab.private ? exts.contextItems(wc, p) : [];
+    if (extItems.length) items.push({ type: 'separator' }, ...extItems);
     items.push({ type: 'separator' }, {
       label: 'Inspect',
       click: () => wc.inspectElement(p.x, p.y),
@@ -685,6 +689,7 @@ function makeView(tab) {
   });
   tab.view = view;
   wire(tab);
+  if (exts && !tab.private) exts.addTab(view.webContents);
   return view;
 }
 
@@ -1129,6 +1134,7 @@ function activateTab(id) {
   tab.lastActive = Date.now();
   if (tab.sleep) wakeTab(tab);
   activeId = id;
+  if (exts && !tab.private) exts.selectTab(tab.view.webContents);
   win.contentView.addChildView(tab.view);
   layout();
   tab.view.webContents.focus();
@@ -2602,7 +2608,7 @@ const WORK_LOCKED = new Set([
   'settings:set', 'passwords:list', 'passwords:reveal', 'passwords:copy', 'passwords:remove', 'passwords:never-remove',
   'import:sources', 'import:browser', 'import:passwords-file', 'import:trash-file', 'data:export', 'data:clear',
   'ai:set', 'ai:key', 'ai:key-remove', 'addresses:get', 'addresses:save', 'addresses:remove', 'tab:private', 'history:get',
-  'history:remove', 'history:clear',
+  'history:remove', 'history:clear', 'ext:remove', 'ext:store',
 ]);
 function handle(channel, fn) {
   ipcMain.handle(channel, (e, ...args) => {
@@ -2636,6 +2642,13 @@ function setupIpc() {
     if (t) t.view.webContents.loadURL(u.href).catch(() => {});
   });
   handle('data:export', (what) => exportData(what));
+  handle('ext:list', () => ({ available: !!(exts && exts.available), list: exts ? exts.list() : [] }));
+  handle('ext:remove', async (id) => (exts && typeof id === 'string' ? exts.remove(id) : false));
+  handle('ext:options', (id) => {
+    const url = exts && typeof id === 'string' ? exts.optionsUrl(id) : '';
+    if (url) createTab(url);
+  });
+  handle('ext:store', () => { createTab(extensionsLib.STORE_URL); });
   handle('translate:run', () => { translatePage(); });
   handle('translate:original', () => { showOriginal(); });
   handle('news:get', () => localNews());
@@ -3253,6 +3266,14 @@ app.whenReady().then(async () => {
   });
 
   hardenSession();
+  exts = extensionsLib.setup({
+    getWindow: () => win,
+    createTab: (url, activate) => createTab(url || NEWTAB_URL, activate),
+    tabOf: (wc) => tabs.find((t) => t.view && t.view.webContents === wc),
+    activateTab: (id) => activateTab(id),
+    closeTab: (id) => closeTab(id),
+    blocked: () => (workOn() ? 'Work mode is on. The owner can add extensions after turning it off in Settings.' : ''),
+  });
   applySecureDns();
   setupDownloads();
   setupIpc();

@@ -501,3 +501,22 @@ body.translating #address { padding-right: 150px; }
   color: var(--accent-strong, var(--accent)); background: var(--accent-soft); font-size: 12px; font-weight: 600; white-space: nowrap; }
 #work-badge svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 body.workmode #work-badge { display: inline-flex; }
+
+/* Extension buttons (from the Chrome Web Store) */
+#ext-actions { display: flex; align-items: center; gap: 2px; }
+#ext-actions:empty, #ext-actions.off { display: none; }
+#ext-actions button {
+  position: relative; width: 34px; height: 34px; display: grid; place-items: center;
+  border-radius: 8px;
+}
+#ext-actions button:hover { background: var(--hover); }
+#ext-actions img { width: 18px; height: 18px; }
+#ext-actions .letter {
+  width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center;
+  background: var(--muted); color: var(--bar); font-size: 11px; font-weight: 700; text-transform: uppercase;
+}
+#ext-actions .badge {
+  position: absolute; right: 2px; bottom: 3px; min-width: 14px; height: 13px; padding: 0 3px;
+  border-radius: 4px; font-size: 9px; line-height: 13px; font-weight: 700; color: #fff; text-align: center;
+  pointer-events: none; box-sizing: border-box;
+}

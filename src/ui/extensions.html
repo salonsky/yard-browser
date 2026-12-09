@@ -3,20 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: crx:">
   <title>Extensions</title>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="pages.css">
 </head>
 <body>
   <main>
-    <header><h1>Extensions</h1></header>
-    <p class="sub">Add-ons for ad blocking, passwords, and more.</p>
-    <div class="soon">
-      <h2>Coming soon</h2>
-      <p>Support for Chrome extensions is planned for a later version of Yard Browser. Ads and trackers are already blocked for you in the meantime.</p>
-    </div>
+    <header>
+      <h1>Extensions</h1>
+      <button class="btn primary" id="store">Get extensions</button>
+    </header>
+    <p class="sub">Add extensions from the Chrome Web Store: open it, pick one and choose <b>Add to Chrome</b>. Yard asks before adding anything, and their buttons appear on the right of the address bar. Yard already blocks ads and trackers, so you don't need an ad blocker.</p>
+    <p class="empty" id="empty" hidden>No extensions yet.</p>
+    <p class="empty" id="unavailable" hidden>Extensions couldn't start on this computer. Restarting Yard may help.</p>
+    <div class="card" id="list" hidden></div>
+    <p class="sub small" id="locked" hidden>Work mode is on, so extensions can't be added or removed.</p>
   </main>
   <script src="theme.js"></script>
+  <script src="extensions.js"></script>
 </body>
 </html>

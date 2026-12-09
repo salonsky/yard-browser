@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 
 // This preload is attached to every tab, but the API is only exposed on
@@ -128,7 +128,35 @@ if (location.protocol === 'file:') {
     pickAddress: (id) => call('addresses:pick', id),
     onAddressList: (cb) => ipcRenderer.on('addresses:list', (_e, m) => cb(m)),
     trashImportedFile: () => call('import:trash-file'),
+    getExtensions: () => call('ext:list'),
+    removeExtension: (id) => call('ext:remove', id),
+    extensionOptions: (id) => call('ext:options', id),
+    openExtensionStore: () => call('ext:store'),
   });
+
+  // Extension buttons on the toolbar (the toolbar page only).
+  if (/\/ui\/index\.html$/.test(location.pathname)) {
+    const crx = (name, ...args) => ipcRenderer.invoke('crx-msg-remote', '_self', name, ...args);
+    contextBridge.exposeInMainWorld('yardExtensions', {
+      watch: (cb) => {
+        const refresh = () => crx('browserAction.getState').then((s) => cb(s)).catch(() => {});
+        ipcRenderer.on('browserAction.update', refresh);
+        crx('browserAction.addObserver').catch(() => {});
+        refresh();
+        return refresh;
+      },
+      // rect: the button's place on the toolbar, in page pixels.
+      press: (extensionId, tabId, rect, menu) => {
+        const z = webFrame.getZoomFactor();
+        return crx('browserAction.activate', {
+          eventType: menu ? 'contextmenu' : 'click',
+          extensionId: String(extensionId),
+          tabId: Number(tabId),
+          anchorRect: { x: rect.x * z, y: rect.y * z, width: rect.width * z, height: rect.height * z },
+        }).catch(() => {});
+      },
+    });
+  }
 } else if (location.protocol === 'https:' || location.protocol === 'http:') {
   // Websites get nothing exposed. This runs in Yard's isolated world and
   // only reads and fills login forms; the main process decides what is
