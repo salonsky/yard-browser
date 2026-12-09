@@ -13,6 +13,21 @@
     <header><h1>Settings</h1></header>
     <p class="sub">Changes are saved as soon as you make them.</p>
 
+    <section id="work-lock" class="card work-lock" hidden>
+      <div class="lock-row">
+        <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        <div>
+          <div class="label">Work mode is on</div>
+          <div class="hint">This computer only opens the business's websites. Passwords, history and settings are locked. Enter the owner's PIN to turn work mode off.</div>
+        </div>
+      </div>
+      <form id="work-off" class="pin-row">
+        <input id="work-off-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN">
+        <button class="btn primary" type="submit">Turn off work mode</button>
+        <span id="work-off-msg" class="hint"></span>
+      </form>
+    </section>
+
     <h2 class="h2 first" id="ai-section">AI assistant</h2>
     <p class="sub small">Uses your own AI account. Your questions, and a page's text when you ask about a page, go straight to the AI service you pick. Yard never sees them.</p>
     <div class="card">
@@ -132,6 +147,39 @@
         <div class="btns"><button class="btn" id="exp-bookmarks">Bookmarks</button><button class="btn" id="exp-passwords">Passwords</button><button class="btn" id="exp-history">History</button></div>
       </div>
       <div class="row" id="exp-result" hidden><div class="hint" id="exp-text"></div></div>
+    </div>
+
+    <h2 class="h2">Business</h2>
+    <div class="card">
+      <div class="row">
+        <div><div class="label">Your bank</div><div class="hint">Shown with WiPay and PayPal under "Money" on the start page, for one-click online banking.</div></div>
+        <select id="bank">
+          <option value="none">None</option>
+          <option value="republic">Republic Bank</option>
+          <option value="firstcitizens">First Citizens</option>
+          <option value="scotiabank">Scotiabank</option>
+          <option value="rbc">RBC Royal Bank</option>
+        </select>
+      </div>
+      <div class="row">
+        <div><div class="label">Local news on the start page</div><div class="hint">Headlines from CNC3, TTT News and the Trinidad Express. Each one opens the story on the news site.</div></div>
+        <label class="switch"><input type="checkbox" id="localNews"><span></span></label>
+      </div>
+      <div class="row work-row">
+        <div class="grow">
+          <div class="label">Work mode for staff</div>
+          <div class="hint">For the shop computer: only the websites below open, private tabs are off, and your passwords, history and settings are locked until you enter your PIN. Saved passwords still fill in, so staff can sign in to the business accounts without knowing them.</div>
+          <form id="work-on" class="work-form">
+            <label>Websites staff may use (one per line)<textarea id="work-sites" rows="6" spellcheck="false"></textarea></label>
+            <div class="pin-row">
+              <input id="work-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" placeholder="Choose a PIN (4–8 digits)" aria-label="PIN">
+              <input id="work-pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" placeholder="PIN again" aria-label="PIN again">
+              <button class="btn primary" type="submit">Turn on work mode</button>
+            </div>
+            <span id="work-on-msg" class="hint"></span>
+          </form>
+        </div>
+      </div>
     </div>
 
     <h2 class="h2">Tabs</h2>

@@ -58,6 +58,17 @@ function apply(payload) {
 
   $('welcome').hidden = !!values.importOffered;
   searchWindowOn = values.searchWindow !== false;
+  const BANKS = {
+    republic: ['Republic Bank', 'https://republiconline.republictt.com/'],
+    firstcitizens: ['First Citizens', 'https://www.firstcitizensgroup.com/tt/'],
+    scotiabank: ['Scotiabank', 'https://tt.scotiabank.com/'],
+    rbc: ['RBC Royal Bank', 'https://www.rbcroyalbank.com/caribbean/digital-hub/'],
+  };
+  const bank = BANKS[values.bank];
+  $('bank').hidden = !bank;
+  $('bank-set').hidden = !!bank;
+  if (bank) { $('bank').textContent = bank[0]; $('bank').href = bank[1]; }
+  loadNews(values.localNews !== false);
 
   if (values.weather) {
     const city = options.cities.find((c) => c.id === values.city) || options.cities[0];
@@ -75,6 +86,41 @@ $('welcome-x').addEventListener('click', () => {
   $('welcome').hidden = true;
   window.yard.setSetting('importOffered', true);
 });
+
+$('bank-set').addEventListener('click', (e) => { e.preventDefault(); window.yard.openPage('settings'); });
+
+const ago = (t) => {
+  if (!t) return '';
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 60) return `${Math.max(1, m)} min ago`;
+  const h = Math.round(m / 60);
+  return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+};
+let newsShown = false;
+async function loadNews(on) {
+  if (!on) { $('news').hidden = true; return; }
+  if (newsShown) return;
+  const r = await window.yard.getNews().catch(() => null);
+  const items = (r && r.items) || [];
+  if (!items.length) return;
+  newsShown = true;
+  const list = $('news-list');
+  list.textContent = '';
+  for (const it of items) {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = it.link;
+    const b = document.createElement('b');
+    b.textContent = it.title;
+    const em = document.createElement('em');
+    em.textContent = [it.source, ago(it.date)].filter(Boolean).join(' · ');
+    a.append(b, em);
+    li.appendChild(a);
+    list.appendChild(li);
+  }
+  $('news-src').textContent = 'Headlines link to the news sites';
+  $('news').hidden = false;
+}
 
 window.yard.getSettings().then(apply);
 window.yard.onSettings(apply);

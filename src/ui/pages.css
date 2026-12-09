@@ -168,3 +168,20 @@ a { color: var(--accent); }
 .addr-form input { height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-strong);
   background: var(--field, var(--bg)); color: var(--text); font: 14px var(--font-body); outline: none; }
 .addr-form input:focus { border-color: var(--accent); }
+
+/* Work mode */
+body.locked main > .h2, body.locked main > .card:not(#work-lock), body.locked main > .sub.small { display: none; }
+.work-lock { margin-top: 16px; padding: 18px 20px; border-color: var(--accent-ring); }
+.lock-row { display: flex; gap: 14px; align-items: flex-start; }
+.lock-row svg { width: 26px; height: 26px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.pin-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+.pin-row input, .work-form textarea { height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-strong);
+  background: var(--field, var(--bg)); color: var(--text); font: 14px var(--font-body); outline: none; }
+.pin-row input { width: 190px; letter-spacing: .1em; }
+.work-form textarea { width: 100%; height: auto; padding: 10px 12px; resize: vertical; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+.pin-row input:focus, .work-form textarea:focus { border-color: var(--accent); }
+.work-form label { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; color: var(--muted); font-size: 12.5px; }
+.work-row { align-items: flex-start; }
+.work-row .grow { flex: 1; }
+.work body, .work { background: var(--bg); }
+body.locked main > .empty, body.locked main > ul, body.locked main > .list { display: none !important; }

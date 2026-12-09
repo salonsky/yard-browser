@@ -206,6 +206,7 @@ function render() {
   renderTabs();
   renderBookmarks();
   document.body.classList.toggle('private', !!state.private);
+  document.body.classList.toggle('workmode', !!state.workMode);
   renderFind();
   renderTranslate();
 
@@ -227,7 +228,15 @@ function render() {
 
   for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
     const pg = btn.dataset.page;
-    btn.classList.toggle('active', pg === 'assistant' ? !!state.assistantOpen : pg === 'berean' ? !!state.bereanOpen : pg === state.page);
+    btn.classList.toggle('active', pg === 'assistant' ? !!state.assistantOpen
+      : pg === 'berean' ? !!state.bereanOpen
+        : pg.startsWith('side:') ? state.sideOpen === pg.slice(5) && !state.assistantOpen : pg === state.page);
+    const badge = btn.querySelector('.badge');
+    if (badge) {
+      const n = (state.sideBadges || {})[pg.slice(5)] || 0;
+      badge.textContent = n > 99 ? '99+' : n ? String(n) : '';
+      badge.hidden = !n;
+    }
   }
   $('dl-dot').hidden = !state.activeDownloads;
 
@@ -333,6 +342,7 @@ for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
   btn.addEventListener('click', () => {
     if (btn.dataset.page === 'assistant') window.yard.toggleAssistant();
     else if (btn.dataset.page === 'berean') window.yard.toggleBerean();
+    else if (btn.dataset.page.startsWith('side:')) window.yard.toggleSide(btn.dataset.page.slice(5));
     else window.yard.openPage(btn.dataset.page);
   });
 }

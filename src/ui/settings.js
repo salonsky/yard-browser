@@ -25,13 +25,15 @@ function render(payload) {
   $('theme').value = values.theme;
   $('searchEngine').value = values.searchEngine;
   $('aiAnswers').value = values.aiAnswers;
+  $('bank').value = values.bank;
+  $('localNews').checked = values.localNews;
   $('bookmarksBar').checked = values.bookmarksBar;
   $('compactSidebar').checked = values.compactSidebar;
   $('savePasswords').checked = values.savePasswords;
   $('searchSuggestions').checked = values.searchSuggestions;
   $('httpsOnly').checked = values.httpsOnly;
   $('searchWindow').checked = values.searchWindow;
-  for (const id of ['restoreTabs', 'sleepTabs', 'safeBrowsing']) $(id).checked = values[id];
+  for (const id of ['restoreTabs', 'sleepTabs', 'safeBrowsing', 'localNews']) $(id).checked = values[id];
   $('secureDns').value = values.secureDns;
   $('defaultZoom').value = String(values.defaultZoom);
   $('uiScale').value = String(values.uiScale);
@@ -41,7 +43,7 @@ function render(payload) {
   $('about').textContent = `Yard Browser ${version}`;
 }
 
-for (const id of ['theme', 'searchEngine', 'city', 'aiAnswers']) {
+for (const id of ['theme', 'searchEngine', 'city', 'aiAnswers', 'bank']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.value));
 }
 $('secureDns').addEventListener('change', (e) => window.yard.setSetting('secureDns', e.target.value));
@@ -54,6 +56,30 @@ for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 
 }
 
 window.yard.getSettings().then(render);
+
+// ---- Work mode
+async function loadWork() {
+  const w = await window.yard.getWorkMode();
+  document.body.classList.toggle('locked', !!w.on);
+  $('work-lock').hidden = !w.on;
+  if (!w.on && !$('work-sites').value) $('work-sites').value = (w.sites.length ? w.sites : w.suggested).join('\n');
+}
+$('work-on').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pin = $('work-pin').value;
+  if (pin !== $('work-pin2').value) { $('work-on-msg').textContent = 'The two PINs don’t match.'; return; }
+  const r = await window.yard.startWorkMode(pin, $('work-sites').value);
+  $('work-on-msg').textContent = r && r.ok ? '' : ((r && r.error) || 'Couldn’t turn on work mode.');
+  if (r && r.ok) { $('work-pin').value = ''; $('work-pin2').value = ''; loadWork(); window.scrollTo(0, 0); }
+});
+$('work-off').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await window.yard.stopWorkMode($('work-off-pin').value);
+  $('work-off-pin').value = '';
+  $('work-off-msg').textContent = r && r.ok ? '' : ((r && r.error) || 'Couldn’t turn off work mode.');
+  if (r && r.ok) loadWork();
+});
+loadWork();
 window.yard.onSettings(render);
 
 const KIND_NAMES = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications' };

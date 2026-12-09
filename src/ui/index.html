@@ -38,6 +38,9 @@
     <span id="private-badge" title="Private tab: history, cookies and site data are not kept">
       <svg viewBox="0 0 24 24"><path d="M3 11h18M6 11l1.5-5h9L18 11"/><circle cx="7.5" cy="16" r="2.6"/><circle cx="16.5" cy="16" r="2.6"/><path d="M10.1 16h3.8"/></svg>Private
     </span>
+    <span id="work-badge" title="Work mode: only the business's websites open">
+      <svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="2"/><path d="M9 7V5h6v2M4 12h16"/></svg>Work mode
+    </span>
     <div id="zoom" hidden>
       <button id="zoom-out" title="Zoom out (Ctrl+-)" aria-label="Zoom out">&minus;</button>
       <button id="zoom-pct" title="Reset to 100% (Ctrl+0)" aria-label="Reset zoom">100%</button>
@@ -103,6 +106,18 @@
     <button data-page="assistant" title="AI assistant (Ctrl+Shift+A)">
       <svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg>
       <span>Assistant</span>
+    </button>
+    <button data-page="side:aismartbooking" title="AISmartBooking: your bookings beside any page">
+      <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4M9 15l2 2 4-4"/></svg>
+      <span>Bookings</span><i class="badge"></i>
+    </button>
+    <button data-page="side:whatsapp" title="WhatsApp beside any page">
+      <svg viewBox="0 0 24 24"><path d="M4.5 19.5l1.1-3.7A8 8 0 1 1 8.3 18.4z"/><path d="M9.2 8.6c.2 2.9 3 5.6 5.9 5.9l1-1.4-1.8-1-1 .8c-.9-.4-1.8-1.3-2.2-2.2l.8-1-1-1.8z"/></svg>
+      <span>WhatsApp</span><i class="badge"></i>
+    </button>
+    <button data-page="side:instagram" title="Instagram beside any page">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="16.8" cy="7.2" r="0.6"/></svg>
+      <span>Instagram</span><i class="badge"></i>
     </button>
     <button data-page="berean" title="Berean Bible study">
       <svg viewBox="0 0 24 24"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M12 6.5v6M9.5 8.8h5"/></svg>

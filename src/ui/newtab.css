@@ -90,3 +90,24 @@ main { flex: 1; display: flex; flex-direction: column; align-items: center; just
 .welcome .go:hover { filter: brightness(1.08); }
 .welcome .x { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: rgba(246, 243, 235, 0.6); font-size: 18px; cursor: pointer; }
 .welcome .x:hover { background: rgba(246, 243, 235, 0.08); color: #F6F3EB; }
+
+.money { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 18px; font: 500 12px var(--font-body); }
+.money .lbl { color: rgba(217, 183, 124, 0.85); letter-spacing: .14em; text-transform: uppercase; font-size: 10.5px; margin-right: 4px; }
+.money a { height: 28px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 14px; color: rgba(246, 243, 235, 0.85);
+  text-decoration: none; background: rgba(11, 14, 22, 0.55); border: 1px solid rgba(246, 243, 235, 0.1); backdrop-filter: blur(10px); }
+.money a:hover { border-color: rgba(217, 183, 124, 0.45); color: #F6F3EB; }
+.money a.dim { color: rgba(246, 243, 235, 0.5); border-style: dashed; }
+.money a[hidden] { display: none; }
+.news { margin: 26px auto 0; max-width: 620px; padding: 14px 18px 10px; border-radius: 16px; background: rgba(11, 14, 22, 0.6);
+  border: 1px solid rgba(246, 243, 235, 0.08); backdrop-filter: blur(14px); text-align: left; }
+.news[hidden] { display: none; }
+.news-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.news-head span { color: rgba(217, 183, 124, 0.9); font: 600 10.5px var(--font-display); letter-spacing: .14em; text-transform: uppercase; }
+.news-head small { color: rgba(246, 243, 235, 0.4); font-size: 11px; }
+.news ul { list-style: none; margin: 0; padding: 0; }
+.news li a { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; color: rgba(246, 243, 235, 0.88); text-decoration: none;
+  font: 13.5px/1.35 var(--font-body); border-top: 1px solid rgba(246, 243, 235, 0.06); }
+.news li:first-child a { border-top: 0; }
+.news li a:hover b { color: #F6F3EB; text-decoration: underline; text-underline-offset: 3px; }
+.news li b { font-weight: 500; flex: 1; min-width: 0; }
+.news li em { font-style: normal; color: rgba(246, 243, 235, 0.45); font-size: 11.5px; white-space: nowrap; }

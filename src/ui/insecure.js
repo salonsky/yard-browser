@@ -8,7 +8,15 @@ let host = url;
 try { host = new URL(url).host; } catch (_) { /* keep text */ }
 $('host').textContent = host;
 
-if (kind === 'danger') {
+if (kind === 'work') {
+  document.documentElement.classList.add('work');
+  document.title = 'Not a work site';
+  $('title').textContent = 'Work mode is on';
+  $('text').textContent = 'This computer is set up for the business’s own websites only, and this one isn’t on the list.';
+  $('fine').textContent = 'Ask the owner if you need it. They can add it, or turn work mode off with their PIN, in Settings.';
+  $('back').textContent = 'Go back';
+  $('go').hidden = true;
+} else if (kind === 'danger') {
   document.documentElement.classList.add('danger');
   document.title = 'Dangerous site';
   $('title').textContent = 'Yard stopped a dangerous site';

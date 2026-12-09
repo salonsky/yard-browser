@@ -490,3 +490,14 @@ body.private #private-badge { display: inline-flex; }
 @keyframes trpulse { 50% { opacity: .35; } }
 #field #translate { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); margin: 0; height: 24px; }
 body.translating #address { padding-right: 150px; }
+
+/* Unread count on side-app buttons */
+#sidebar button { position: relative; }
+#sidebar .badge { position: absolute; top: 4px; right: 10px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+  border-radius: 8px; background: #2FBF71; color: #fff; font: 700 10px/16px var(--font-body); font-style: normal; text-align: center; }
+#sidebar .badge[hidden], #sidebar .badge:empty { display: none; }
+
+#work-badge { display: none; align-items: center; gap: 6px; height: 28px; padding: 0 10px; margin-right: 4px; border-radius: 8px;
+  color: var(--accent-strong, var(--accent)); background: var(--accent-soft); font-size: 12px; font-weight: 600; white-space: nowrap; }
+#work-badge svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+body.workmode #work-badge { display: inline-flex; }

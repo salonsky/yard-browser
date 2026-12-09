@@ -25,6 +25,8 @@ const chromeSession = require('./chromeSession');
 const instant = require('./instant');
 const favicons = require('./favicons');
 const tr = require('./translate');
+const news = require('./news');
+const work = require('./workmode');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
@@ -86,6 +88,8 @@ const DEFAULT_SETTINGS = {
   safeBrowsing: true,
   importOffered: false,
   aiAnswers: 'questions',
+  bank: 'none',
+  localNews: true,
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -108,9 +112,7 @@ let clientHints = null;
 let aiStore = null;
 let assistant = null; // { view, ready, queue: [] }
 let assistantOpen = false;
-const BEREAN_URL = 'https://bereanapp.org/';
-let berean = null; // { view }: bereanapp.org in the right-hand panel
-let bereanOpen = false;
+let sideOpen = null; // which side app is in the right-hand panel
 // Yard Search: an overlay (blurred page + frame) and the engine's results
 // page shown inside it. A result opens full-size only when chosen.
 let searchOpen = false;
@@ -142,6 +144,9 @@ const SLEEP_AFTER_MS = Number(process.env.YARD_SLEEP_AFTER_MS) || 30 * 60 * 1000
 const closedTabs = []; // recently closed tabs, newest last
 let sessionStore = null;
 let addressStore = null;
+let workStore = null; // { on, salt, hash, sites }
+const workTries = { n: 0, until: 0 };
+const workOn = () => !!(workStore && workStore.data.on);
 let sessionLocked = false; // set while the window closes, so the saved tabs stay
 let sessionTimer = null;
 const threats = new ThreatList();
@@ -172,6 +177,8 @@ function validSetting(key, value) {
     case 'importOffered': return typeof value === 'boolean';
     case 'secureDns': return Object.prototype.hasOwnProperty.call(DNS_PROVIDERS, value);
     case 'aiAnswers': return ['questions', 'always', 'button', 'off'].includes(value);
+    case 'bank': return ['none', 'republic', 'firstcitizens', 'scotiabank', 'rbc'].includes(value);
+    case 'localNews': return typeof value === 'boolean';
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
@@ -301,7 +308,10 @@ function snapshot() {
       done: active.translate.done || 0, total: active.translate.total || 0, msg: active.translate.msg || '',
     } : null,
     assistantOpen,
-    bereanOpen,
+    bereanOpen: sideOpen === 'berean',
+    sideOpen,
+    workMode: workOn(),
+    sideBadges: Object.fromEntries(Object.entries(sideViews).map(([k, v]) => [k, v.badge || 0])),
     searchOpen,
     passwordPrompt: active && active.pwPrompt
       ? { host: hostOf(active.pwPrompt.origin), username: active.pwPrompt.username, mode: active.pwPrompt.mode }
@@ -349,11 +359,13 @@ function layout() {
   const full = fullscreenTabId === active.id;
   const x = full ? 0 : sidebarWidth();
   const y = full ? 0 : chromeHeight();
-  // One right-hand panel at a time: the assistant or Berean.
-  const side = assistantOpen && assistant ? assistant.view : (bereanOpen && berean ? berean.view : null);
-  const panel = !full && side ? Math.min(Math.round(ASSIST_W * uiScale()), Math.max(0, w - x - 320)) : 0;
+  // One right-hand panel at a time: the assistant or a side app.
+  const sideApp = !assistantOpen && sideOpen && sideViews[sideOpen] ? sideViews[sideOpen] : null;
+  const side = assistantOpen && assistant ? assistant.view : (sideApp ? sideApp.view : null);
+  const want = sideApp ? SIDE_APPS[sideOpen].width : ASSIST_W;
+  const panel = !full && side ? Math.min(Math.round(want * uiScale()), Math.max(0, w - x - 320)) : 0;
   active.view.setBounds({ x, y, width: Math.max(0, w - x - panel), height: Math.max(0, h - y) });
-  for (const v of [assistant && assistant.view, berean && berean.view]) {
+  for (const v of [assistant && assistant.view, ...Object.values(sideViews).map((sv) => sv.view)]) {
     if (!v) continue;
     if (panel && v === side) {
       v.setBounds({ x: w - panel, y, width: panel, height: Math.max(0, h - y) });
@@ -629,6 +641,7 @@ function makeView(tab) {
 // opts.private: a private tab (nothing saved). opts.sleep: a tab that is
 // listed but not loaded until it is opened (used when restoring tabs).
 function createTab(url = NEWTAB_URL, activate = true, opts = {}) {
+  if (opts.private && workOn()) opts = { ...opts, private: false };
   const tab = { id: nextId++, view: null, favicon: '', private: !!opts.private, lastActive: Date.now() };
   if (tab.private) setupPrivateSession();
   tabs.push(tab);
@@ -867,6 +880,43 @@ async function exportData(what) {
   return { ok: true, count, file: path.basename(filePath) };
 }
 
+// ------------------------------------------------------------ work mode
+
+const BANK_SITES = { republic: 'republictt.com', firstcitizens: 'firstcitizensgroup.com', scotiabank: 'scotiabank.com', rbc: 'rbcroyalbank.com' };
+function suggestedWorkSites() {
+  const list = ['aismartbooking.com', 'instagram.com', 'facebook.com', 'whatsapp.com', 'wipaycaribbean.com', 'paypal.com'];
+  const bank = BANK_SITES[getSettings().bank];
+  if (bank) list.push(bank);
+  return list;
+}
+
+// ------------------------------------------------------------ local news
+
+let newsCache = { at: 0, items: [] };
+let newsLoading = null;
+async function fetchFeed(src) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await net.fetch(src.url, { signal: ctrl.signal });
+    if (!res.ok) return { source: src.name, items: [] };
+    const text = (await res.text()).slice(0, 2 * 1024 * 1024);
+    return { source: src.name, items: news.parseFeed(text) };
+  } catch (_) { return { source: src.name, items: [] }; } finally { clearTimeout(timer); }
+}
+async function localNews() {
+  if (!getSettings().localNews) return { items: [], off: true };
+  if (Date.now() - newsCache.at < 30 * 60 * 1000 && newsCache.items.length) return newsCache;
+  if (!newsLoading) {
+    newsLoading = Promise.all(news.SOURCES.map(fetchFeed)).then((lists) => {
+      const items = news.merge(lists);
+      if (items.length) newsCache = { at: Date.now(), items };
+      return items.length ? newsCache : { items: [], at: Date.now() };
+    }).finally(() => { newsLoading = null; });
+  }
+  return newsLoading;
+}
+
 // ------------------------------------------------------------ translate
 
 const TRANSLATE_TO = 'en';
@@ -1059,8 +1109,10 @@ function cycleTab(step) {
 }
 
 // Opens one of Yard's own pages, reusing its tab if it is already open.
+const WORK_PAGES = new Set(['home', 'downloads', 'settings', 'insecure']);
 function openPage(name) {
   if (!Object.prototype.hasOwnProperty.call(PAGES, name)) return;
+  if (workOn() && !WORK_PAGES.has(name)) name = 'settings'; // shows the work mode lock
   const url = pageUrl(name);
   const existing = tabs.find((t) => stripQuery(tabUrl(t)) === url);
   if (existing) {
@@ -1287,6 +1339,7 @@ function webSender(e) {
 function maybeOfferSave(tab) {
   const p = tab.pwPending;
   if (!p) return;
+  if (workOn()) { tab.pwPending = null; return; }
   tab.pwPending = null;
   if (Date.now() - p.time > 120000 || !getSettings().savePasswords) return;
   const mode = vault.status(p.origin, p.username, p.password);
@@ -1577,7 +1630,7 @@ function ensureAssistant() {
 function openAssistant(question) {
   const a = ensureAssistant();
   assistantOpen = true;
-  bereanOpen = false;
+  sideOpen = null;
   layout();
   push();
   const q = typeof question === 'string' ? question.trim().slice(0, 4000) : '';
@@ -1950,41 +2003,68 @@ function closeSearch(focusTab = true) {
   push();
 }
 
-// ----------------------------------------------------------------- Berean
-// Berean (bereanapp.org) beside any page. Its own pages stay in the panel;
-// links to other sites open in a tab.
-function ensureBerean() {
-  if (berean) return berean;
-  const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+// ------------------------------------------------------------ side apps
+// Apps that sit in the right-hand panel beside any page, like Berean. Each
+// keeps its own page alive (WhatsApp stays signed in and gets messages);
+// its own pages stay in the panel and other links open in a tab.
+const SIDE_APPS = {
+  aismartbooking: { name: 'AISmartBooking', url: 'https://aismartbooking.com/', hosts: /(^|\.)aismartbooking\.com$/i, width: 440 },
+  whatsapp: { name: 'WhatsApp', url: 'https://web.whatsapp.com/', hosts: /(^|\.)whatsapp\.(com|net)$/i, width: 560 },
+  instagram: { name: 'Instagram', url: 'https://www.instagram.com/', hosts: /(^|\.)(instagram|facebook)\.com$/i, width: 440 },
+  berean: { name: 'Berean', url: 'https://bereanapp.org/', hosts: /(^|\.)bereanapp\.org$/i, width: 420 },
+};
+const sideViews = {}; // id -> { view, badge }
+
+function ensureSide(id) {
+  if (sideViews[id]) return sideViews[id];
+  const app = SIDE_APPS[id];
+  const view = new WebContentsView({
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
   view.setBackgroundColor('#0B0E16');
-  const own = (url) => { try { return /(^|\.)bereanapp\.org$/i.test(new URL(url).hostname); } catch (_) { return false; } };
-  view.webContents.setWindowOpenHandler(({ url }) => {
-    if (own(url)) view.webContents.loadURL(url).catch(() => {});
+  const wc = view.webContents;
+  const own = (url) => { try { return app.hosts.test(new URL(url).hostname); } catch (_) { return false; } };
+  wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (disposition === 'new-window' && (isWeb(url) || url === 'about:blank')) {
+      return { action: 'allow', overrideBrowserWindowOptions: popupOptions({}) }; // sign-in pop-ups
+    }
+    if (own(url)) wc.loadURL(url).catch(() => {});
     else if (isWeb(url)) createTab(url);
     return { action: 'deny' };
   });
-  view.webContents.on('will-navigate', (e, url) => {
-    if (own(url)) return;
+  wc.on('did-create-window', (child) => wirePopup(child, {}));
+  wc.on('will-navigate', (e, url) => {
+    if (own(url) || /^https:\/\/accounts\.google\.com\//i.test(url)) return;
     e.preventDefault();
     if (isWeb(url)) createTab(url);
   });
-  view.webContents.loadURL(BEREAN_URL).catch(() => {});
-  berean = { view };
-  return berean;
+  wireConnectionErrors(wc);
+  // "(3) WhatsApp" in the title = 3 unread chats: shown on the sidebar button.
+  wc.on('page-title-updated', (_e, title) => {
+    const m = String(title).match(/^\((\d+)\)/);
+    const n = m ? Number(m[1]) : 0;
+    if (sideViews[id].badge !== n) { sideViews[id].badge = n; push(); }
+  });
+  wc.loadURL(app.url).catch(() => {});
+  sideViews[id] = { view, badge: 0 };
+  return sideViews[id];
 }
 
-function toggleBerean() {
-  if (bereanOpen) {
-    bereanOpen = false;
+function toggleSide(id) {
+  if (!SIDE_APPS[id]) return;
+  if (sideOpen === id) {
+    sideOpen = null;
   } else {
-    ensureBerean();
-    bereanOpen = true;
+    ensureSide(id);
+    sideOpen = id;
     assistantOpen = false;
   }
   layout();
   push();
-  if (bereanOpen) berean.view.webContents.focus();
+  if (sideOpen) sideViews[sideOpen].view.webContents.focus();
 }
+
+function toggleBerean() { toggleSide('berean'); }
 
 function toggleAssistant() {
   if (assistantOpen) {
@@ -2446,8 +2526,19 @@ async function importPasswordsFile() {
 const trusted = (e) =>
   !!e.senderFrame && e.senderFrame === e.sender.mainFrame && isInternal(e.senderFrame.url);
 
+// While work mode is on, the owner's private data and settings are locked.
+const WORK_LOCKED = new Set([
+  'settings:set', 'passwords:list', 'passwords:reveal', 'passwords:copy', 'passwords:remove', 'passwords:never-remove',
+  'import:sources', 'import:browser', 'import:passwords-file', 'import:trash-file', 'data:export', 'data:clear',
+  'ai:set', 'ai:key', 'ai:key-remove', 'addresses:get', 'addresses:save', 'addresses:remove', 'tab:private', 'history:get',
+  'history:remove', 'history:clear',
+]);
 function handle(channel, fn) {
-  ipcMain.handle(channel, (e, ...args) => (trusted(e) ? fn(...args) : null));
+  ipcMain.handle(channel, (e, ...args) => {
+    if (!trusted(e)) return null;
+    if (WORK_LOCKED.has(channel) && workOn()) return null;
+    return fn(...args);
+  });
 }
 
 function setupIpc() {
@@ -2476,6 +2567,40 @@ function setupIpc() {
   handle('data:export', (what) => exportData(what));
   handle('translate:run', () => { translatePage(); });
   handle('translate:original', () => { showOriginal(); });
+  handle('news:get', () => localNews());
+  handle('work:get', () => ({ on: workOn(), sites: workStore.data.sites.slice(), suggested: suggestedWorkSites() }));
+  handle('work:start', (pin, sites) => {
+    if (workOn()) return { ok: false, error: 'Work mode is already on.' };
+    if (!work.validPin(String(pin || ''))) return { ok: false, error: 'Choose a PIN of 4 to 8 digits.' };
+    const list = work.cleanSites(sites);
+    if (!list.length) return { ok: false, error: 'Add at least one website staff may use.' };
+    const { salt, hash } = work.hashPin(String(pin));
+    workStore.data = { on: true, salt, hash, sites: list };
+    workStore.save();
+    // Private tabs close; Yard's private pages close too.
+    for (const t of tabs.slice()) {
+      const page = pageNameOf(tabUrl(t));
+      if (t.private || (page && !WORK_PAGES.has(page))) closeTab(t.id);
+    }
+    broadcastSettings();
+    push();
+    return { ok: true };
+  });
+  handle('work:stop', (pin) => {
+    if (!workOn()) return { ok: true };
+    if (Date.now() < workTries.until) return { ok: false, error: `Too many tries. Wait ${Math.ceil((workTries.until - Date.now()) / 1000)} seconds.` };
+    if (!work.checkPin(String(pin || ''), workStore.data.salt, workStore.data.hash)) {
+      workTries.n += 1;
+      if (workTries.n >= 5) { workTries.until = Date.now() + 60 * 1000; workTries.n = 0; }
+      return { ok: false, error: 'That PIN is not right.' };
+    }
+    workTries.n = 0;
+    workStore.data = { ...workStore.data, on: false };
+    workStore.save();
+    broadcastSettings();
+    push();
+    return { ok: true };
+  });
   handle('find:open', () => openFind());
   handle('find:close', () => closeFind());
   handle('find:query', (text, direction) => findQuery(text, direction === 'back' ? 'back' : (direction === 'next' ? 'next' : '')));
@@ -2529,6 +2654,7 @@ function setupIpc() {
   handle('ai:stop', (id) => { const c = aiRequests.get(id); if (c) c.abort(); });
   handle('assistant:toggle', () => toggleAssistant());
   handle('berean:toggle', () => toggleBerean());
+  handle('side:toggle', (id) => toggleSide(String(id)));
   handle('search:close', () => closeSearch());
   handle('search:answer-height', (h) => {
     const v = Math.max(0, Math.min(2000, Math.round(Number(h) || 0)));
@@ -2539,7 +2665,7 @@ function setupIpc() {
   handle('search:ask', () => { if (searchOpen && searchState.query && aiReady()) runAnswer(searchState.query); });
   handle('search:open-result', (url, background) => { if (typeof url === 'string' && isWeb(url)) chooseResult(url, !!background); });
   handle('search:card-action', (what) => {
-    if (what === 'berean') { closeSearch(false); if (!bereanOpen) toggleBerean(); return; }
+    if (what === 'berean') { closeSearch(false); if (sideOpen !== 'berean') toggleBerean(); return; }
     if (what === 'ai-settings') { closeSearch(false); openPage('settings'); return; }
     if (typeof what === 'string' && isWeb(what)) chooseResult(what, false);
   });
@@ -2738,7 +2864,7 @@ function mainMenuItems() {
     { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
     { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
-    { label: 'Berean Bible study', click: () => toggleBerean() },
+    { label: 'Side panel', submenu: Object.entries(SIDE_APPS).map(([id, a]) => ({ label: a.name, click: () => toggleSide(id) })) },
     { label: 'Passwords', click: () => openPage('passwords') },
     { label: 'Addresses', click: () => openPage('addresses') },
     { label: 'Import from Chrome…', click: () => openPage('import') },
@@ -2885,6 +3011,12 @@ function hardenSession(ses = session.defaultSession) {
       if (wc && !wc.isDestroyed()) showInsecurePage(wc, up.insecure, 'nohttps');
       return;
     }
+    if (details.resourceType === 'mainFrame' && workOn() && isWeb(details.url) && !work.allowed(details.url, workStore.data.sites)) {
+      callback({ cancel: true });
+      const wc = details.webContents || (details.webContentsId && require('electron').webContents.fromId(details.webContentsId));
+      if (wc && !wc.isDestroyed()) showInsecurePage(wc, details.url, 'work');
+      return;
+    }
     if (details.resourceType === 'mainFrame' || details.resourceType === 'subFrame') {
       const bad = dangerousHost(details.url);
       if (bad) {
@@ -3025,6 +3157,7 @@ app.whenReady().then(() => {
   sessionStore = new Store(path.join(dir, 'session.json'), { tabs: [], active: 0 });
   addressStore = new Store(path.join(dir, 'addresses.json'), []);
   favStore = new Store(path.join(dir, 'favicons.json'), {});
+  workStore = new Store(path.join(dir, 'workmode.json'), { on: false, salt: '', hash: '', sites: [] });
   // People who already brought their bookmarks over don't need the offer.
   if (bookmarks.data.length && !settingsStore.data.importOffered) {
     settingsStore.data.importOffered = true;
@@ -3058,7 +3191,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, workStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());
