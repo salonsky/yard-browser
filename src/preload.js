@@ -106,6 +106,11 @@ if (location.protocol === 'file:') {
     getImportSources: () => call('import:sources'),
     importBrowser: (browser, profile, what) => call('import:browser', browser, profile, what),
     importPasswordsFile: () => call('import:passwords-file'),
+    getAddresses: () => call('addresses:get'),
+    saveAddress: (a) => call('addresses:save', a),
+    removeAddress: (id) => call('addresses:remove', id),
+    pickAddress: (id) => call('addresses:pick', id),
+    onAddressList: (cb) => ipcRenderer.on('addresses:list', (_e, m) => cb(m)),
     trashImportedFile: () => call('import:trash-file'),
   });
 } else if (location.protocol === 'https:' || location.protocol === 'http:') {
@@ -113,6 +118,7 @@ if (location.protocol === 'file:') {
   // only reads and fills login forms; the main process decides what is
   // saved and which site may receive which password.
   setupLoginHelper(ipcRenderer);
+  setupAddressHelper(ipcRenderer);
 }
 
 // ------------------------------------------------------------ login helper
@@ -268,4 +274,145 @@ function setupLoginHelper(ipc) {
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
+}
+
+// ---------------------------------------------------------- address helper
+// Also websites only, isolated world. When a field of an address form gets
+// focus, Yard is told where it is so it can show the saved addresses in its
+// own popup (outside the page). The page receives an address only after the
+// person picks one.
+function setupAddressHelper(ipc) {
+  if (window.top !== window) return;
+
+  const RULES = [
+    ['email', /e-?mail/i],
+    ['phone', /phone|mobile|cell|\btel\b|telephone/i],
+    ['zip', /zip|postal|post.?code|postcode/i],
+    ['country', /country/i],
+    ['state', /state|province|region|parish|county/i],
+    ['city', /city|town|locality|suburb/i],
+    ['line2', /address.?(line)?.?2|addr2|apartment|\bapt\b|suite|unit|building/i],
+    ['line1', /address.?(line)?.?1|addr1|street|address/i],
+    ['organization', /company|organi[sz]ation|business/i],
+    ['first', /first.?name|fname|given.?name|forename/i],
+    ['last', /last.?name|lname|surname|family.?name/i],
+    ['name', /full.?name|your.?name|^name$|\bname\b/i],
+  ];
+  const AC = {
+    name: 'name', 'given-name': 'first', 'family-name': 'last', email: 'email', tel: 'phone',
+    'tel-national': 'phone', organization: 'organization', 'street-address': 'line1',
+    'address-line1': 'line1', 'address-line2': 'line2', 'address-level2': 'city',
+    'address-level1': 'state', 'postal-code': 'zip', country: 'country', 'country-name': 'country',
+  };
+  const SKIP = /search|coupon|promo|captcha|otp|code|card|cvv|cvc|password|user.?name|login|quantity|qty/i;
+
+  const labelText = (el) => {
+    const parts = [el.name, el.id, el.getAttribute('aria-label') || '', el.placeholder || ''];
+    if (el.labels) for (const l of el.labels) parts.push(l.textContent || '');
+    return parts.join(' ').replace(/\s+/g, ' ').slice(0, 300);
+  };
+
+  function kindOf(el) {
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return null;
+    if (el.disabled || el.readOnly) return null;
+    if (el instanceof HTMLInputElement && !['text', 'email', 'tel', 'search', ''].includes((el.type || 'text').toLowerCase())) return null;
+    const tokens = String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+    for (const t of tokens) if (AC[t]) return AC[t];
+    if (tokens.includes('off') && !(el instanceof HTMLSelectElement)) {
+      // Many sites switch autocomplete off on address forms; still look at the label.
+    }
+    if (el instanceof HTMLInputElement && el.type === 'email') return 'email';
+    if (el instanceof HTMLInputElement && el.type === 'tel') return 'phone';
+    const text = labelText(el);
+    if (!text || SKIP.test(text)) return null;
+    for (const [kind, re] of RULES) if (re.test(text)) return kind;
+    return null;
+  }
+
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+
+  // The address fields around an element: its form, or the whole page.
+  function fieldsNear(el) {
+    const scope = el.form || document;
+    const out = [];
+    for (const f of scope.querySelectorAll('input, select, textarea')) {
+      const kind = kindOf(f);
+      if (kind && visible(f)) out.push({ el: f, kind });
+    }
+    return out;
+  }
+
+  // Only real address forms: at least three different kinds of field, one
+  // of them a street, city or postal code (so a login or newsletter box with
+  // just an email never shows the popup).
+  function isAddressForm(fields) {
+    const kinds = new Set(fields.map((f) => f.kind));
+    return kinds.size >= 3 && ['line1', 'city', 'zip'].some((k) => kinds.has(k));
+  }
+
+  let current = null;
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    const kind = kindOf(el);
+    if (!kind) { if (current) { current = null; ipc.send('addr:blur'); } return; }
+    const fields = fieldsNear(el);
+    if (!isAddressForm(fields)) return;
+    if (el.value && !(el instanceof HTMLSelectElement)) return; // already filled in
+    current = el;
+    const r = el.getBoundingClientRect();
+    ipc.send('addr:focus', { x: r.left, y: r.top, w: r.width, h: r.height, kind });
+  }, true);
+  document.addEventListener('focusout', (e) => {
+    if (e.target !== current) return;
+    // If only the window lost focus (for example to Yard's popup), the field
+    // is still the page's active element: keep the popup.
+    setTimeout(() => {
+      if (document.activeElement === current) return;
+      current = null;
+      ipc.send('addr:blur');
+    }, 0);
+  }, true);
+  document.addEventListener('input', (e) => { if (e.target === current && e.isTrusted) ipc.send('addr:blur'); }, true);
+  window.addEventListener('scroll', () => { if (current) ipc.send('addr:blur'); }, true);
+  document.addEventListener('keydown', (e) => { if (current && e.key === 'Escape') ipc.send('addr:blur'); }, true);
+
+  const inSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  const taSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+  function put(el, value) {
+    if (!value) return;
+    if (el instanceof HTMLSelectElement) {
+      const v = String(value).toLowerCase();
+      const opt = [...el.options].find((o) => o.value.toLowerCase() === v || o.text.trim().toLowerCase() === v)
+        || [...el.options].find((o) => v.length > 3 && o.text.toLowerCase().includes(v));
+      if (!opt) return;
+      el.value = opt.value;
+    } else if (el instanceof HTMLTextAreaElement) taSetter.call(el, value);
+    else inSetter.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  ipc.on('addr:fill', (_e, a) => {
+    const el = current || document.activeElement;
+    if (!el || !a) return;
+    const [first, ...rest] = String(a.name || '').split(' ');
+    const values = { ...a, first, last: rest.join(' ') };
+    const fields = fieldsNear(el);
+    const used = new Set();
+    for (const { el: f, kind } of fields) {
+      if (used.has(kind) && kind !== 'line2') continue;
+      used.add(kind);
+      if (f.value && f !== el && !(f instanceof HTMLSelectElement)) continue; // never overwrite what was typed
+      let v = values[kind];
+      // A single "address" box with no second line gets both lines.
+      if (kind === 'line1' && f instanceof HTMLTextAreaElement && a.line2) v = `${a.line1}\n${a.line2}`;
+      put(f, v);
+    }
+    current = null;
+  });
 }

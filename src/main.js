@@ -20,6 +20,8 @@ const bmk = require('./bookmarks');
 const suggest = require('./suggest');
 const { ThreatList, LIST_URL: THREAT_LIST_URL } = require('./safety');
 const exporter = require('./exporter');
+const addr = require('./addresses');
+const chromeSession = require('./chromeSession');
 
 // Layout (pixels)
 const TITLEBAR_H = 38;
@@ -41,6 +43,7 @@ const PAGES = {
   settings: 'settings.html',
   passwords: 'passwords.html',
   import: 'import.html',
+  addresses: 'addresses.html',
 };
 const PAGE_TITLES = {
   home: 'New Tab',
@@ -52,6 +55,7 @@ const PAGE_TITLES = {
   settings: 'Settings',
   passwords: 'Passwords',
   import: 'Import',
+  addresses: 'Addresses',
 };
 const NEWTAB_URL = UI_BASE + PAGES.home;
 const MAX_HISTORY = 5000;
@@ -129,6 +133,7 @@ const PRIVATE_PARTITION = 'yard-private'; // in memory only, never written to di
 const SLEEP_AFTER_MS = Number(process.env.YARD_SLEEP_AFTER_MS) || 30 * 60 * 1000;
 const closedTabs = []; // recently closed tabs, newest last
 let sessionStore = null;
+let addressStore = null;
 let sessionLocked = false; // set while the window closes, so the saved tabs stay
 let sessionTimer = null;
 const threats = new ThreatList();
@@ -178,7 +183,7 @@ function settingsPayload() {
     dark: nativeTheme.shouldUseDarkColors,
     version: app.getVersion(),
     options: {
-      engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.name, url: e.url })),
+      engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.ai ? `${e.name} (AI answers)` : e.name, url: e.url })),
       cities: CITIES,
       zooms: ZOOM_STEPS.filter((z) => z <= 2).map((z) => Math.round(z * 100)),
     },
@@ -459,6 +464,7 @@ function wire(tab) {
     applyZoom(wc);
     if (isWeb(url) && !tab.private) addHistory(url, wc.getTitle());
     clearSitePrompts(tab);
+    if (fillTarget === wc) hideFill(true);
     maybeOfferSave(tab);
     push();
   });
@@ -847,7 +853,7 @@ function printPage() {
 function activateTab(id) {
   const tab = tabs.find((t) => t.id === id);
   if (!tab || !win) return;
-  if (id !== activeId) closeSearch();
+  if (id !== activeId) { closeSearch(); hideFill(true); }
   const prev = activeTab();
   if (prev && prev !== tab) {
     prev.lastActive = Date.now();
@@ -1572,6 +1578,14 @@ async function openSearch(query) {
   clearTimeout(typingCloseTimer);
   ensureSearchViews();
   const url = searchUrl(q, engineId);
+  // AI answer engines are a conversation, not a list to pick from: they
+  // open in the tab.
+  if (engine.ai) {
+    closeSearch();
+    const t = activeTab();
+    if (t && isLive(t)) { t.view.webContents.loadURL(url).catch(() => {}); t.view.webContents.focus(); }
+    return;
+  }
   searchState = { query: q, url, engineHost: hostOfUrl(engine.url) };
   // A soft, blurred picture of the page behind the window.
   const snapshot = searchOpen ? '' : await captureBehind();
@@ -1787,8 +1801,140 @@ async function importFromBrowser(browserId, profileDir, what) {
       fs.rm(tmp, { force: true }, () => {});
     }
   }
+  if (what && what.tabs) {
+    try {
+      const open = chromeSession.readOpenTabs(dir).slice(0, 60);
+      const have = new Set(tabs.map((t) => tabUrl(t)));
+      let n = 0;
+      for (const t of open) {
+        if (have.has(t.url)) continue;
+        createTab(t.url, false, { sleep: { title: t.title } });
+        n += 1;
+      }
+      result.tabs = n;
+      if (!open.length) result.errors.push(`No open tabs were found in ${browser.name}.`);
+    } catch (_) {
+      result.errors.push('Open tabs could not be read.');
+    }
+  }
+
+  if (what && what.addresses) {
+    const tmp = path.join(os.tmpdir(), `yard-webdata-${process.pid}-${Date.now()}.db`);
+    try {
+      fs.copyFileSync(path.join(dir, 'Web Data'), tmp);
+      const SQL = await importer.loadSql();
+      const db = new SQL.Database(fs.readFileSync(tmp));
+      let found;
+      try { found = addr.readFromDb(db); } finally { db.close(); }
+      result.addresses = addr.merge(addressStore.data, found);
+      addressStore.save();
+    } catch (err) {
+      result.errors.push(err.code === 'ENOENT'
+        ? 'No saved addresses were found in that profile.'
+        : `Saved addresses could not be read. Close ${browser.name} completely and try again.`);
+    } finally {
+      fs.rm(tmp, { force: true }, () => {});
+    }
+  }
   push();
   return result;
+}
+
+// ---------------------------------------------------- address filling
+
+let fillView = null;
+let fillShown = false;
+let fillTarget = null; // webContents of the page asking
+let fillHideTimer = null;
+
+function ensureFillView() {
+  if (fillView) return fillView;
+  fillView = new WebContentsView({
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  fillView.setBackgroundColor('#00000000');
+  fillView.webContents.on('will-navigate', (e) => e.preventDefault());
+  fillView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  fillView.webContents.loadFile(path.join(__dirname, 'ui', 'fill.html'));
+  return fillView;
+}
+
+function showFill(tab, rect) {
+  const list = addressStore ? addressStore.data : [];
+  if (!list.length || !win || tab !== activeTab()) return;
+  clearTimeout(fillHideTimer);
+  const view = ensureFillView();
+  const wc = tab.view.webContents;
+  const z = wc.getZoomFactor();
+  const b = tab.view.getBounds();
+  const n = Math.min(list.length, 5);
+  const height = n * 54 + 52;
+  const width = Math.max(300, Math.min(440, Math.round(rect.w * z)));
+  let x = b.x + Math.round(rect.x * z);
+  let y = b.y + Math.round((rect.y + rect.h) * z) + 4;
+  const [ww, wh] = win.getContentSize();
+  x = Math.max(b.x, Math.min(x, ww - width - 8));
+  if (y + height > wh) y = Math.max(b.y, b.y + Math.round(rect.y * z) - height - 4);
+  view.setBounds({ x, y, width, height });
+  const items = list.slice(0, 5).map((a) => ({ id: a.id, title: a.name || a.organization || a.line1 || 'Address', sub: [a.line1, a.city, a.country].filter(Boolean).join(', ') }));
+  const send = () => view.webContents.send('addresses:list', { items });
+  if (view.webContents.isLoading()) view.webContents.once('did-finish-load', send); else send();
+  win.contentView.addChildView(view);
+  fillShown = true;
+  fillTarget = wc;
+  // A new popup can take the keyboard focus; give it back to the page.
+  if (!wc.isFocused()) wc.focus();
+}
+
+function hideFill(now) {
+  clearTimeout(fillHideTimer);
+  const go = () => {
+    if (!fillShown || !fillView) return;
+    fillShown = false;
+    try { win.contentView.removeChildView(fillView); } catch (_) { /* hidden */ }
+  };
+  if (now) go(); else fillHideTimer = setTimeout(go, 200);
+}
+
+function setupAddressIpc() {
+  ipcMain.on('addr:focus', (e, r) => {
+    const from = webSender(e);
+    if (!from || !r) return;
+    const rect = { x: Number(r.x) || 0, y: Number(r.y) || 0, w: Number(r.w) || 200, h: Number(r.h) || 30 };
+    showFill(from.tab, rect);
+  });
+  ipcMain.on('addr:blur', (e) => {
+    if (fillTarget && e.sender === fillTarget) hideFill(false);
+  });
+  handle('addresses:pick', (id) => {
+    const a = addressStore.data.find((x) => x.id === id);
+    const wc = fillTarget;
+    hideFill(true);
+    if (id === 'manage') { openPage('addresses'); return; }
+    if (!a || !wc || wc.isDestroyed()) return;
+    const tab = tabOf(wc);
+    // Only to the secure page that asked, and only if it is still showing.
+    if (!tab || tab !== activeTab() || !loginOrigin(wc.getURL())) return;
+    const { id: _id, ...fields } = a;
+    wc.send('addr:fill', fields);
+    wc.focus();
+  });
+  handle('addresses:get', () => addressStore.data.map((a) => ({ ...a })));
+  handle('addresses:save', (a) => {
+    if (!a || typeof a !== 'object') return null;
+    const fields = addr.clean(a);
+    if (addr.isEmpty(fields)) return null;
+    const existing = typeof a.id === 'string' && addressStore.data.find((x) => x.id === a.id);
+    if (existing) Object.assign(existing, fields);
+    else addr.merge(addressStore.data, [fields]);
+    addressStore.save();
+    return true;
+  });
+  handle('addresses:remove', (id) => {
+    addressStore.data = addressStore.data.filter((x) => x.id !== id);
+    addressStore.save();
+    return true;
+  });
 }
 
 async function importPasswordsFile() {
@@ -2090,6 +2236,7 @@ function mainMenuItems() {
     { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
     { label: 'Berean Bible study', click: () => toggleBerean() },
     { label: 'Passwords', click: () => openPage('passwords') },
+    { label: 'Addresses', click: () => openPage('addresses') },
     { label: 'Import from Chrome…', click: () => openPage('import') },
     { label: 'Settings', click: () => openPage('settings') },
     { type: 'separator' },
@@ -2298,6 +2445,8 @@ function createWindow() {
   });
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  // Clicking Yard's toolbar closes the address popup.
+  win.webContents.on('focus', () => hideFill(true));
   win.webContents.once('did-finish-load', async () => {
     try {
       const d = await win.webContents.executeJavaScript(
@@ -2370,6 +2519,7 @@ app.whenReady().then(() => {
   });
   zoomStore = new Store(path.join(dir, 'zoom.json'), {});
   sessionStore = new Store(path.join(dir, 'session.json'), { tabs: [], active: 0 });
+  addressStore = new Store(path.join(dir, 'addresses.json'), []);
   // People who already brought their bookmarks over don't need the offer.
   if (bookmarks.data.length && !settingsStore.data.importOffered) {
     settingsStore.data.importOffered = true;
@@ -2389,6 +2539,7 @@ app.whenReady().then(() => {
   setupDownloads();
   setupIpc();
   setupPasswordIpc();
+  setupAddressIpc();
   createWindow();
   buildMenu();
   const startUrl = process.argv.find(isWeb);
@@ -2401,7 +2552,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

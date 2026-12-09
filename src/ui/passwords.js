@@ -100,3 +100,4 @@ $('search').addEventListener('input', render);
 $('import').addEventListener('click', () => window.yard.openPage('import'));
 window.addEventListener('focus', refresh);
 refresh();
+document.getElementById('addresses').addEventListener('click', () => window.yard.openPage('addresses'));

@@ -54,7 +54,7 @@ function apply(payload) {
   const { values, options } = payload;
   const engine = options.engines.find((e) => e.id === values.searchEngine) || options.engines[0];
   $('search').action = engine.url;
-  $('q').placeholder = `Search ${engine.name} or enter a website`;
+  $('q').placeholder = `Search ${engine.name.replace(/ \(AI answers\)$/, '')} or enter a website`;
 
   $('welcome').hidden = !!values.importOffered;
   searchWindowOn = values.searchWindow !== false;

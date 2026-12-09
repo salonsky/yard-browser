@@ -14,7 +14,7 @@
     <p class="sub">Bring your bookmarks, history and passwords over from Chrome, Edge or Brave. Nothing is removed from the other browser.</p>
 
     <div class="card">
-      <h2 class="step"><span>1</span> Bookmarks and history</h2>
+      <h2 class="step"><span>1</span> Bookmarks, history, tabs and addresses</h2>
       <div id="no-browsers" class="row" hidden>
         <div class="hint">Yard did not find Chrome, Edge or Brave on this computer.</div>
       </div>
@@ -34,6 +34,14 @@
         <div class="row">
           <div><div class="label">History</div><div class="hint">If this fails, close the other browser completely and try again.</div></div>
           <label class="switch"><input type="checkbox" id="want-history" checked><span></span></label>
+        </div>
+        <div class="row">
+          <div><div class="label">Open tabs</div><div class="hint">The tabs open in that browser now (or when it was last closed). They open in Yard and load when you click them.</div></div>
+          <label class="switch"><input type="checkbox" id="want-tabs" checked><span></span></label>
+        </div>
+        <div class="row">
+          <div><div class="label">Saved addresses</div><div class="hint">Names, addresses, phone numbers and emails it fills into forms.</div></div>
+          <label class="switch"><input type="checkbox" id="want-addresses" checked><span></span></label>
         </div>
         <div class="row">
           <p class="result" id="browser-result" aria-live="polite"></p>

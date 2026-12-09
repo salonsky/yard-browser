@@ -191,6 +191,7 @@ function credentialsFromCsv(text) {
 }
 
 module.exports = {
+  loadSql,
   browserRoots, listProfiles, findBrowsers, readBookmarks, readHistory,
   parseCsv, credentialsFromCsv, originOf,
 };

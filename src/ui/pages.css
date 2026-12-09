@@ -156,3 +156,15 @@ a { color: var(--accent); }
 .danger .btn.primary { background: #F6F3EB; border-color: #F6F3EB; color: #3A1518; }
 .danger #go { background: transparent; border-color: transparent; color: #F2C6C0; text-decoration: underline; }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Addresses page */
+.list .meta { color: var(--muted); font-size: 12.5px; margin-top: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.addr-form { margin-top: 18px; padding: 18px 20px 20px; background: var(--card); border: 1px solid var(--line); }
+.addr-form[hidden] { display: none; }
+.addr-form .h2 { margin-top: 0; }
+.addr-form .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin-bottom: 16px; }
+.addr-form label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12.5px; }
+.addr-form label.wide { grid-column: 1 / -1; }
+.addr-form input { height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line-strong);
+  background: var(--field, var(--bg)); color: var(--text); font: 14px var(--font-body); outline: none; }
+.addr-form input:focus { border-color: var(--accent); }

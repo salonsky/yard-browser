@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+  <title>Addresses</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Addresses</h1>
+      <button class="btn primary" id="add">Add address</button>
+    </header>
+    <p class="sub">When you click into an address form on a website, Yard shows these so you can fill the whole form in one click. Sites only get an address when you pick one.</p>
+    <p class="empty" id="empty" hidden>No saved addresses yet. Add one, or bring yours over with <a href="#" id="import">Import from Chrome</a>.</p>
+    <ul class="list" id="list"></ul>
+
+    <form id="editor" class="card addr-form" hidden>
+      <h2 class="h2" id="editor-title">Add address</h2>
+      <div class="grid">
+        <label class="wide">Full name<input id="f-name" autocomplete="off"></label>
+        <label class="wide">Company or business<input id="f-organization" autocomplete="off"></label>
+        <label class="wide">Street address<input id="f-line1" autocomplete="off"></label>
+        <label class="wide">Apartment, suite, building (optional)<input id="f-line2" autocomplete="off"></label>
+        <label>City or town<input id="f-city" autocomplete="off"></label>
+        <label>State, region or parish<input id="f-state" autocomplete="off"></label>
+        <label>Postal code<input id="f-zip" autocomplete="off"></label>
+        <label>Country<input id="f-country" autocomplete="off" placeholder="Trinidad and Tobago"></label>
+        <label>Phone<input id="f-phone" type="tel" autocomplete="off"></label>
+        <label>Email<input id="f-email" type="email" autocomplete="off"></label>
+      </div>
+      <div class="actions-row">
+        <button class="btn primary" type="submit">Save</button>
+        <button class="btn" type="button" id="cancel">Cancel</button>
+      </div>
+    </form>
+  </main>
+  <script src="theme.js"></script>
+  <script src="addresses.js"></script>
+</body>
+</html>

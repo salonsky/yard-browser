@@ -11,6 +11,11 @@ const SEARCH_ENGINES = {
   google: { name: 'Google', url: 'https://www.google.com/search', suggest: 'https://suggestqueries.google.com/complete/search?client=firefox&q=' },
   duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=' },
   bing: { name: 'Bing', url: 'https://www.bing.com/search', suggest: 'https://www.bing.com/osjson.aspx?query=' },
+  // AI answer engines: the question goes to the person's own account there.
+  // Suggestions while typing come from DuckDuckGo, which keeps no profile.
+  perplexity: { name: 'Perplexity', url: 'https://www.perplexity.ai/search', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=', ai: true },
+  chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=', ai: true },
+  claude: { name: 'Claude', url: 'https://claude.ai/new', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=', ai: true },
 };
 
 const DEFAULT_ENGINE = 'brave';

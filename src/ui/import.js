@@ -36,9 +36,14 @@ async function load() {
 $('browser').addEventListener('change', fillProfiles);
 
 $('go').addEventListener('click', async () => {
-  const what = { bookmarks: $('want-bookmarks').checked, history: $('want-history').checked };
+  const what = {
+    bookmarks: $('want-bookmarks').checked,
+    history: $('want-history').checked,
+    tabs: $('want-tabs').checked,
+    addresses: $('want-addresses').checked,
+  };
   const out = $('browser-result');
-  if (!what.bookmarks && !what.history) { out.textContent = 'Switch on bookmarks or history first.'; return; }
+  if (!Object.values(what).some(Boolean)) { out.textContent = 'Switch on at least one thing to bring over.'; return; }
   $('go').disabled = true;
   out.textContent = 'Importing…';
   try {
@@ -48,6 +53,8 @@ $('go').addEventListener('click', async () => {
     if (what.bookmarks) parts.push(`${plural(r.bookmarks, 'bookmark')} added`);
     if (what.bookmarks && r.organised) parts.push(`${plural(r.organised, 'bookmark')} sorted into folders`);
     if (what.history) parts.push(`${plural(r.history, 'history entry').replace('entrys', 'entries')} added`);
+    if (what.tabs && r.tabs !== undefined) parts.push(`${plural(r.tabs, 'tab')} opened`);
+    if (what.addresses && r.addresses !== undefined) parts.push(`${plural(r.addresses, 'address').replace('addresss', 'addresses')} added`);
     out.textContent = [parts.join(', ') + '.', ...(r.errors || [])].join(' ');
   } finally {
     $('go').disabled = false;
