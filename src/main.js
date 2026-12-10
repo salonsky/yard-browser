@@ -12,6 +12,7 @@ const { Store } = require('./store');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
 const extensionsLib = require('./extensions');
+const actions = require('./actions');
 let exts = null;
 const { isBlockedHost } = require('./blocklist');
 const { CITIES } = require('./cities');
@@ -92,6 +93,7 @@ const DEFAULT_SETTINGS = {
   importOffered: false,
   aiAnswers: 'questions',
   country: 'TT',
+  reduceMotion: false,
   bank: 'none',
   bankUrl: '',
   localNews: true,
@@ -132,6 +134,7 @@ let searchMode = 'results';
 let typingRows = 0;
 let typingCloseTimer = null;
 let typingCard = null; // instant answer card shown above the suggestions
+let typingHeads = 0; // group headings among the suggestions
 let answerRun = null; // { id, controller } for the Yard Answer being written
 let answerHeight = 0; // height of the answer area, reported by the window
 let answerSeq = 0;
@@ -177,6 +180,7 @@ function validSetting(key, value) {
     case 'searchSuggestions':
     case 'httpsOnly':
     case 'searchWindow':
+    case 'reduceMotion':
     case 'restoreTabs':
     case 'sleepTabs':
     case 'safeBrowsing':
@@ -220,6 +224,7 @@ function settingsPayload() {
   return {
     values: getSettings(),
     dark: nativeTheme.shouldUseDarkColors,
+    calm: !!getSettings().reduceMotion,
     version: app.getVersion(),
     options: {
       engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.ai ? `${e.name} (AI answers)` : e.name, url: e.url })),
@@ -274,6 +279,7 @@ function broadcastSettings() {
     const wc = tab.view.webContents;
     if (isInternal(wc.getURL())) wc.send('settings', payload);
   }
+  if (searchOverlay && !searchOverlay.webContents.isDestroyed()) searchOverlay.webContents.send('settings', payload);
   if (assistant && !assistant.view.webContents.isDestroyed()) {
     assistant.view.webContents.send('settings', payload);
     assistant.view.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0B0E16' : '#F4F2EE');
@@ -375,6 +381,7 @@ function snapshot() {
       ? { host: hostOf(active.sharePrompt.origin), sources: active.sharePrompt.sources.map((x) => ({ id: x.id, name: x.name })) }
       : null,
     dark: nativeTheme.shouldUseDarkColors,
+    calm: !!getSettings().reduceMotion,
     settings: getSettings(),
     zoom: Math.round(siteZoom(rawUrl) * 100),
     activeDownloads: downloads.data.filter((d) => d.state === 'progressing').length,
@@ -1696,13 +1703,46 @@ function ensureAssistant() {
   return assistant;
 }
 
+// Carry out a row picked in the Yard Search window (see actions.js).
+function runAction(action) {
+  if (typeof action !== 'string' || action.length > 600) return;
+  const [kind, ...rest] = action.split(':');
+  const arg = rest.join(':');
+  const t = activeTab();
+  closeSearch(false);
+  const ids = (s) => s.split(',').map(Number).filter(Number.isInteger);
+  switch (kind) {
+    case 'tab': { const tab = tabs.find((x) => x.id === Number(arg) && !x.private); if (tab) activateTab(tab.id); break; }
+    case 'close-tabs': for (const id of ids(arg)) if (tabs.some((x) => x.id === id && !x.private)) closeTab(id); break;
+    case 'close-other': for (const x of tabs.filter((y) => y !== t && !y.private)) closeTab(x.id); break;
+    case 'close-this': if (t) closeTab(t.id); break;
+    case 'page': if (actions.PAGES.some((p) => p.id === arg)) openPage(arg); break;
+    case 'theme': if (arg === 'dark' || arg === 'light') setSetting('theme', arg); break;
+    case 'assistant': if (arg === 'summarise') openAssistant({ preset: 'summary' }); else if (arg === 'compare') openAssistant({ preset: 'compare' }); break;
+    case 'translate': translatePage(); break;
+    case 'bookmark': toggleBookmark(); break;
+    case 'print': printPage(); break;
+    case 'find': openFind(); if (arg && t && isLive(t)) { setTimeout(() => findQuery(arg, 'next'), 60); } break;
+    case 'zoom': zoom(arg === 'in' ? 1 : arg === 'out' ? -1 : 0); break;
+    case 'reopen': reopenClosedTab(); break;
+    case 'private': if (!workOn()) createTab(NEWTAB_URL, true, { private: true }); break;
+    case 'new-tab': createTab(NEWTAB_URL, true); break;
+    case 'ask': if (arg.trim()) openSearch(arg, undefined, { ask: true }); break;
+    default: break;
+  }
+  if (kind !== 'tab' && kind !== 'find' && kind !== 'ask') { const now = activeTab(); if (now && isLive(now)) now.view.webContents.focus(); }
+  push();
+}
+
 function openAssistant(question) {
   const a = ensureAssistant();
   assistantOpen = true;
   sideOpen = null;
   layout();
   push();
-  const q = typeof question === 'string' ? question.trim().slice(0, 4000) : '';
+  const q = question && typeof question === 'object' && /^(summary|compare)$/.test(question.preset)
+    ? { preset: question.preset }
+    : (typeof question === 'string' ? question.trim().slice(0, 4000) : '');
   if (q) {
     if (a.ready) a.view.webContents.send('assistant:ask', q);
     else a.queue.push(q);
@@ -1724,12 +1764,13 @@ function searchArea() {
 
 function searchGeometry() {
   const a = searchArea();
-  const pw = Math.max(320, Math.min(1000, a.w - 56));
+  // While typing, a compact window just big enough for the suggestions;
+  // it grows to full size when the results come.
+  const typing = searchMode === 'typing';
+  const pw = Math.max(320, Math.min(typing ? 760 : 1000, a.w - 56));
   const full = Math.max(240, a.h - 48);
-  // While typing, the window is just big enough for the suggestions; it
-  // grows to full size when the results come.
-  const ph = searchMode === 'typing'
-    ? Math.min(full, SEARCH_HEADER + SEARCH_FOOTER + 20 + Math.max(1, typingRows) * 46 + (typingCard ? 92 : 0))
+  const ph = typing
+    ? Math.min(full, SEARCH_HEADER + SEARCH_FOOTER + 20 + Math.max(1, typingRows) * 44 + typingHeads * 28 + (typingCard ? 92 : 0))
     : full;
   const px = Math.round((a.w - pw) / 2);
   const py = 24;
@@ -1842,7 +1883,7 @@ async function captureBehind() {
 // with the suggestions inside it.
 function typeSearch(payload) {
   clearTimeout(typingCloseTimer);
-  const items = payload.items.slice(0, 9);
+  const items = payload.items.slice(0, 12);
   const engine = SEARCH_ENGINES[getSettings().searchEngine] || SEARCH_ENGINES.brave;
   ensureSearchViews();
   const first = !searchOpen;
@@ -1852,6 +1893,7 @@ function typeSearch(payload) {
   }
   searchMode = 'typing';
   typingRows = items.length;
+  typingHeads = new Set(items.map((i) => i.group || 'search')).size;
   searchOpen = true;
   layoutSearch();
   const query = String(payload.query || '');
@@ -1896,7 +1938,7 @@ async function cardFor(query) {
   const d = instant.detect(query, CITIES, here().currency || 'USD');
   if (!d) return null;
   if (d.kind === 'calc') {
-    return { kind: 'calc', title: d.value.toLocaleString('en-US', { maximumFractionDigits: 10 }), sub: `${d.expr} =` };
+    return { kind: 'calc', title: d.value.toLocaleString('en-US', { maximumFractionDigits: 10 }), sub: `${d.expr.replace(/[?=\s]+$/, '')} =` };
   }
   if (d.kind === 'currency') {
     const r = await rates(d.from);
@@ -1963,7 +2005,7 @@ function stopAnswer() {
   answerRun = null;
 }
 
-async function runAnswer(query) {
+async function runAnswer(query, earlier) {
   stopAnswer();
   const d = aiData();
   const key = aiKey(d.provider);
@@ -1976,7 +2018,10 @@ async function runAnswer(query) {
   send({ type: 'start', provider: ai.PROVIDERS[d.provider].name.replace(/ \(.*\)$/, '') });
   try {
     await ai.streamSearchAnswer({
-      provider: d.provider, key, model, system: ai.answerPrompt(d.about), question: query,
+      provider: d.provider, key, model, system: ai.answerPrompt(d.about),
+      question: earlier
+        ? `Earlier I searched: ${earlier.question}\nYour answer was:\n${earlier.answer}\n\nMy follow-up question: ${query}`
+        : query,
       location: answerLocation(), signal: controller.signal, fetchFn: net.fetch,
       onEvent: (e) => {
         if (e.type === 'cite' || e.type === 'sources') {
@@ -2013,7 +2058,7 @@ function wantLocal(q, override) {
   return mode === 'always' || (mode === 'auto' && countries.isLocal(q, here()));
 }
 
-async function openSearch(query, localOverride) {
+async function openSearch(query, localOverride, opts = {}) {
   const q = String(query || '').trim().slice(0, 500);
   if (!q) return;
   const engineId = getSettings().searchEngine;
@@ -2038,7 +2083,8 @@ async function openSearch(query, localOverride) {
   typingCard = null;
   cardSeq += 1;
   stopAnswer();
-  const plan = answerPlan(q);
+  let plan = answerPlan(q);
+  if (opts.ask && plan !== 'setup') plan = 'auto';
   answerHeight = plan === 'off' ? 0 : answerHeight;
   if (searchResults.shown) {
     searchResults.shown = false;
@@ -2159,8 +2205,57 @@ function engineInfo() {
   return SEARCH_ENGINES[getSettings().searchEngine] || SEARCH_ENGINES.brave;
 }
 
+// Rows for the Yard Search window, in groups: the top match, actions,
+// open tabs, Ask Yard, web search, then history and bookmarks. The address
+// bar adds the search engine's suggestions to the "search" group.
 function localSuggestions(text) {
-  return suggest.build(String(text || '').slice(0, 300), history.data, bookmarks.data, engineInfo().name);
+  const typed = String(text || '').slice(0, 300);
+  const t = activeTab();
+  const openTabs = tabs.filter((x) => !x.private).map((x) => ({ id: x.id, title: tabTitle(x), url: tabUrl(x), active: x === t }));
+  const page = t && !t.private && isWeb(tabUrl(t)) ? { url: tabUrl(t), title: tabTitle(t) } : null;
+  const pre = actions.prefix(typed);
+  const words = pre ? pre.text : typed.trim();
+  const base = suggest.build(pre ? words : typed, history.data, bookmarks.data, engineInfo().name);
+  const host = (u) => hostOfUrl(u).replace(/^www\./, '');
+  const out = [];
+  let inline = pre ? '' : base.inline;
+
+  // Open tabs; a tab of the site you're typing is the top match.
+  const tabRows = pre && pre.kind === 'tabs' && !words
+    ? openTabs.filter((x) => !x.active && isWeb(x.url)).slice(0, 8).map((x) => ({ id: x.id, title: x.title, url: x.url }))
+    : ((!pre || pre.kind === 'tabs') && words ? actions.tabMatches(words, openTabs, pre ? 8 : 3) : []);
+  const pages = base.items.filter((i) => i.type === 'history' || i.type === 'bookmark');
+  const typedRow = base.items.find((i) => i.type === 'search' || i.type === 'url');
+  let top = null;
+  if (!pre && tabRows[0] && tabRows[0].strong) top = { kind: 'tab', row: tabRows.shift() };
+  else if (!pre && pages[0] && inline && host(pages[0].url).startsWith(host(`https://${inline}`).split('/')[0])) top = { kind: 'page', row: pages.shift() };
+  else if (!pre && typedRow && typedRow.type === 'url') top = { kind: 'url', row: typedRow };
+  if (top && top.kind === 'tab') inline = '';
+
+  const bare = (u) => String(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
+  const tabItem = (r, group) => ({ type: 'tab', group, title: r.title, url: r.url, value: r.url, fill: bare(r.url), action: `tab:${r.id}` });
+  if (top) out.push(top.kind === 'tab' ? tabItem(top.row, 'top') : { ...top.row, group: 'top' });
+
+  const found = pre ? [] : actions.match(typed, { tabs: openTabs, page, theme: getSettings().theme, aiReady: aiReady() });
+  const act = (a) => ({ type: 'action', group: 'action', title: a.title, sub: a.sub, value: a.title, fill: typed, action: a.action });
+  for (const a of found.filter((x) => x.strong)) out.push(act(a));
+  for (const r of tabRows) out.push(tabItem(r, 'tab'));
+
+  // Ask Yard: questions, longer phrases, or "/ask ...".
+  const ask = pre && pre.kind === 'ask' ? words : (!pre && !found.some((x) => x.strong) && (instant.isQuestion(words) || words.split(/\s+/).length >= 4) && !(typedRow && typedRow.type === 'url') ? words : '');
+  const askRow = ask ? { type: 'ask', group: 'ask', title: ask, value: ask, fill: typed, action: `ask:${ask}`, sub: aiReady() ? '' : 'Add your AI key' } : null;
+  if (askRow && pre) out.push(askRow);
+
+  if (!pre || pre.kind === 'ask') {
+    if (typedRow && !(top && top.kind === 'url') && (!pre || words)) out.push({ ...typedRow, group: 'search' });
+  }
+  if (askRow && !pre) out.push(askRow);
+  for (const a of found.filter((x) => !x.strong)) out.push(act(a));
+  if (!pre || pre.kind === 'history' || pre.kind === 'bookmarks') {
+    const keep = pre && pre.kind === 'bookmarks' ? pages.filter((p) => p.type === 'bookmark') : pages;
+    for (const p of keep.slice(0, pre ? 8 : 3)) out.push({ ...p, group: 'page' });
+  }
+  return { items: out.slice(0, 10), inline, noRemote: !!pre };
 }
 
 // The search engine's suggestions. Sends what was typed to that engine,
@@ -2693,6 +2788,15 @@ function setupIpc() {
   handle('print', () => printPage());
   handle('suggest:local', (text) => localSuggestions(text));
   handle('suggest:remote', (text) => remoteSuggestions(text));
+  handle('search:action', (action) => runAction(action));
+  handle('search:follow-up', (question, answer, followUp) => {
+    if (!searchOpen || searchMode !== 'results' || !aiReady()) return;
+    if (typeof followUp !== 'string' || !followUp.trim()) return;
+    runAnswer(followUp.trim().slice(0, 500), {
+      question: String(question || searchState.query || '').slice(0, 500),
+      answer: String(answer || '').slice(0, 6000),
+    });
+  });
   handle('suggest:show', (payload) => showSuggestions(payload));
   handle('suggest:hide', () => hideSuggestions());
   handle('suggest:pick', (index) => {
@@ -2813,6 +2917,15 @@ function setupIpc() {
     closeSearch();
     tab.view.webContents.loadURL(url).catch(() => {});
     tab.view.webContents.focus();
+  });
+  // Alt+Enter: open what was typed in a new tab (a search goes there too).
+  handle('nav:go-new-tab', (text) => {
+    if (typeof text !== 'string' || !text.trim()) return;
+    let url = resolveInput(text, getSettings().searchEngine);
+    if (!looksLikeAddress(text) && wantLocal(text.trim())) url = searchUrl(text.trim(), getSettings().searchEngine, true, here());
+    if (!url) return;
+    closeSearch(false);
+    createTab(url, true);
   });
   handle('nav:back', () => {
     const tab = activeTab();

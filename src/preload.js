@@ -25,6 +25,7 @@ if (location.protocol === 'file:') {
     openPage: (name) => call('page:open', name),
 
     go: (text) => call('nav:go', text),
+    openNewTab: (text) => call('nav:go-new-tab', text),
     back: () => call('nav:back'),
     forward: () => call('nav:forward'),
     reload: () => call('nav:reload'),
@@ -112,11 +113,13 @@ if (location.protocol === 'file:') {
     onAnswerEvent: (cb) => ipcRenderer.on('answer:event', (_e, m) => cb(m)),
     setAnswerHeight: (h) => call('search:answer-height', h),
     askAnswer: () => call('search:ask'),
+    followUp: (question, answer, followUp) => call('search:follow-up', question, answer, followUp),
     setLocalSearch: (on) => call('search:local', on),
     openResult: (url, background) => call('search:open-result', url, background),
     cardAction: (what) => call('search:card-action', what),
     onSearchGeometry: (cb) => ipcRenderer.on('search:geometry', (_e, g) => cb(g)),
     openAssistant: (question) => call('assistant:open', question),
+    searchAction: (action) => call('search:action', action),
     onAssistantAsk: (cb) => ipcRenderer.on('assistant:ask', (_e, q) => cb(q)),
 
     getImportSources: () => call('import:sources'),

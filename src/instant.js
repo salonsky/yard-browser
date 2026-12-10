@@ -4,8 +4,21 @@
 // the main process fetches rates and weather.
 
 // ---- calculator: + - * / ^ % and brackets, no eval.
+// "15% of 4,500", "what is 20 percent of 350?", "calculate 12*4" -> sums.
+function sumWords(input) {
+  return String(input).trim()
+    .replace(/^(what\s*(is|'s)|whats|calculate|calc|work out)\s+/i, '')
+    .replace(/[?=\s]+$/, '')
+    .replace(/(\d)\s*(%|percent|per cent)\s+of\s+/gi, '$1%*')
+    .replace(/(\d)\s*(percent|per cent)\b/gi, '$1%')
+    .replace(/(\d)\s+(times|multiplied by)\s+/gi, '$1*')
+    .replace(/(\d)\s+(divided by|over)\s+/gi, '$1/')
+    .replace(/(\d)\s+plus\s+/gi, '$1+')
+    .replace(/(\d)\s+minus\s+/gi, '$1-');
+}
+
 function calc(input) {
-  const s = String(input).replace(/×|x(?=\s*[\d(])/gi, '*').replace(/÷/g, '/').replace(/,(?=\d{3}\b)/g, '').replace(/\s+/g, '');
+  const s = sumWords(input).replace(/×|x(?=\s*[\d(])/gi, '*').replace(/÷/g, '/').replace(/,(?=\d{3}\b)/g, '').replace(/\s+/g, '');
   if (!/^[\d.+\-*/^%()]+$/.test(s) || !/\d/.test(s) || !/[+\-*/^%]/.test(s.replace(/^-/, ''))) return null;
   const tokens = s.match(/\d*\.?\d+|[+\-*/^%()]/g);
   if (!tokens || tokens.join('') !== s) return null;

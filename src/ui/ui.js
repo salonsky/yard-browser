@@ -374,7 +374,7 @@ async function updateSuggestions(allowInline) {
   sug.typed = typed;
   if (!typed.trim()) { sug.items = []; sug.selected = -1; hideSug(); return; }
   if (/^\?/.test(typed.trim())) {
-    sug.items = [{ type: 'ai', title: typed.trim().replace(/^\?\s*/, '') || 'Ask the assistant', value: typed.trim(), fill: typed }];
+    sug.items = [{ type: 'ai', group: 'ask', title: typed.trim().replace(/^\?\s*/, '') || 'Ask the assistant', value: typed.trim(), fill: typed }];
     sug.selected = 0;
     showSug();
     return;
@@ -385,17 +385,30 @@ async function updateSuggestions(allowInline) {
   if (allowInline && local.inline && local.inline.toLowerCase().startsWith(typed.toLowerCase())) {
     address.value = typed + local.inline.slice(typed.length);
     address.setSelectionRange(typed.length, address.value.length);
-    items = [{ type: 'url', title: local.inline, value: local.inline, fill: local.inline }, ...items.filter((x) => x.type !== 'url' && x.type !== 'search')];
+    // The completed site is the top match (unless that is already a page).
+    if (!items.length || items[0].group !== 'top') {
+      items = [{ type: 'url', group: 'top', title: local.inline, value: local.inline, fill: local.inline }, ...items.filter((x) => x.type !== 'url')];
+    }
   }
   sug.items = items;
   sug.selected = items.length ? 0 : -1;
   showSug();
+  if (local.noRemote) return;
   const remote = await window.yard.suggestRemote(typed);
   if (seq !== sug.seq || !remote || !remote.length) return;
-  const seen = new Set(sug.items.map((x) => x.value.toLowerCase()));
-  const extra = remote.filter((x) => !seen.has(x.value.toLowerCase()));
-  // Pages first (after what you typed), then the engine's suggestions.
-  sug.items = [...sug.items.slice(0, 1), ...extra.slice(0, 4), ...sug.items.slice(1)].slice(0, 9);
+  const seen = new Set(sug.items.map((x) => String(x.value).toLowerCase()));
+  const extra = remote.filter((x) => !seen.has(x.value.toLowerCase())).slice(0, 4).map((x) => ({ ...x, group: 'search' }));
+  // The engine's suggestions join the "Search" group, after what you typed.
+  const list = sug.items.slice();
+  let at = list.map((x) => x.group).lastIndexOf('search');
+  if (at < 0) at = list.findIndex((x) => x.group === 'ask' || x.group === 'page' || (x.group === 'action' && list.indexOf(x) > 0));
+  if (at < 0) at = list.length - 1;
+  list.splice(at + 1, 0, ...extra);
+  const keep = list.slice(0, 11);
+  // Keep the picked row picked if it is still there.
+  const was = sug.items[sug.selected];
+  sug.items = keep;
+  sug.selected = was ? Math.max(0, keep.indexOf(was)) : (keep.length ? 0 : -1);
   showSug();
 }
 
@@ -416,6 +429,28 @@ function openText(text) {
   address.blur();
 }
 
+// A picked row: an action (switch tab, close tabs, Ask Yard ...) or an
+// address/search. how: '' | 'ask' (Shift+Enter) | 'tab' (Alt+Enter).
+function openPick(item, how = '') {
+  const text = item ? item.value : address.value;
+  if (how === 'ask' && String(text).trim()) {
+    hideSug(); sug.items = []; address.blur();
+    window.yard.searchAction(`ask:${(item && item.type !== 'url' && item.type !== 'tab' ? text : sug.typed || text).trim()}`);
+    return;
+  }
+  if (how === 'tab' && (!item || !item.action)) {
+    hideSug(); sug.items = []; address.blur();
+    window.yard.openNewTab(text);
+    return;
+  }
+  if (item && item.action) {
+    hideSug(); sug.items = []; address.blur();
+    window.yard.searchAction(item.action);
+    return;
+  }
+  openText(text);
+}
+
 let handoffAt = 0;
 address.addEventListener('focus', () => { if (Date.now() - handoffAt > 800) address.select(); $('sec').hidden = true; $('field').classList.remove('has-sec'); });
 address.addEventListener('input', (e) => {
@@ -426,7 +461,7 @@ address.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-1); }
   else if (e.key === 'Enter') {
     const pick = sug.shown && sug.selected >= 0 ? sug.items[sug.selected] : null;
-    openText(pick ? pick.value : address.value);
+    openPick(pick, e.shiftKey ? 'ask' : e.altKey ? 'tab' : '');
   } else if (e.key === 'Escape') {
     if (sug.shown) { hideSug(); address.value = sug.typed; } else { address.value = state.url || ''; address.blur(); }
   }
@@ -441,7 +476,7 @@ address.addEventListener('blur', () => {
 });
 window.yard.onSuggestPicked((i) => {
   const item = sug.items[i];
-  if (item) openText(item.value);
+  if (item) openPick(item);
 });
 window.addEventListener('resize', () => { if (sug.shown) showSug(); });
 

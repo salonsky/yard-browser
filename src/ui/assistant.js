@@ -238,7 +238,11 @@ function applyStatus(s) {
 }
 window.yard.getAiStatus().then(applyStatus);
 window.yard.onAiStatus(applyStatus);
-window.yard.onAssistantAsk((q) => { input.value = ''; ask(q, false); });
+window.yard.onAssistantAsk((q) => {
+  input.value = '';
+  if (q && typeof q === 'object' && PROMPTS[q.preset]) ask(...PROMPTS[q.preset]);
+  else if (typeof q === 'string') ask(q, false);
+});
 setBusy(false);
 input.focus();
 

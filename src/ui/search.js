@@ -22,6 +22,11 @@
     bookmark: 'M7 4h10v16l-5-3.5L7 20z',
     url: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z',
     ai: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
+    tab: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 9h18',
+    action: 'M13 3 5 14h6l-1 7 8-11h-6z',
+  };
+  const GROUPS = {
+    top: 'Top match', action: 'Actions', tab: 'Open tabs', ask: 'Ask Yard', search: 'Search the web', page: 'History and bookmarks',
   };
   const strip = (u) => String(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
   const icon = (type) => {
@@ -71,21 +76,52 @@
     lastKeys = keys;
     const list = $('sugs');
     list.textContent = '';
+    let group = null;
     m.items.forEach((item, i) => {
+      const g = item.group || 'search';
+      if (g !== group) {
+        group = g;
+        const h = document.createElement('li');
+        h.className = 'group';
+        h.setAttribute('role', 'presentation');
+        h.textContent = GROUPS[g] || '';
+        list.appendChild(h);
+      }
       const li = document.createElement('li');
-      li.className = `${item.type}${i === m.selected ? ' sel' : ''}`;
+      li.className = `${item.type} g-${g}${i === m.selected ? ' sel' : ''}`;
       li.setAttribute('role', 'option');
       li.setAttribute('aria-selected', String(i === m.selected));
-      li.append(icon(item.type), titleNode(item.title, item.type === 'search' || item.type === 'url' ? m.query : ''));
-      const sub = document.createElement('div');
-      sub.className = 'sub';
-      if (item.type === 'search' && !item.remote) sub.textContent = `Search ${item.engine || m.engine}`;
-      else if (item.type === 'ai') sub.textContent = 'Ask the assistant';
-      else if (item.url) sub.textContent = strip(item.url);
-      li.appendChild(sub);
+      let ic;
+      if (item.type === 'ask' || item.type === 'ai') {
+        ic = document.createElement('span');
+        ic.className = 'mini-orb';
+        ic.innerHTML = '<i></i><i></i>';
+      } else ic = icon(item.type);
+      const main = document.createElement('div');
+      main.className = 'main';
+      main.appendChild(titleNode(item.title, item.type === 'search' || item.type === 'url' ? m.query : ''));
+      const note = document.createElement('div');
+      note.className = 'note';
+      if (item.type === 'tab') note.textContent = strip(item.url);
+      else if (item.type === 'action') note.textContent = item.sub || '';
+      else if (item.type === 'bookmark') note.textContent = `${strip(item.url)} · bookmark`;
+      else if (item.type === 'history') note.textContent = strip(item.url);
+      else if (item.type === 'ask' && item.sub) note.textContent = item.sub;
+      if (note.textContent) main.appendChild(note);
+      const hint = document.createElement('div');
+      hint.className = 'sub';
+      if (item.type === 'tab') hint.textContent = 'Switch to tab';
+      else if (item.type === 'action') hint.textContent = 'Do it';
+      else if (item.type === 'ask' || item.type === 'ai') hint.textContent = item.type === 'ai' ? 'Ask the assistant' : 'Ask Yard';
+      else if (item.type === 'search') hint.textContent = item.remote ? '' : `Search ${item.engine || m.engine}`;
+      else if (item.type === 'url') hint.textContent = 'Open';
+      else hint.textContent = 'Open';
+      li.append(ic, main, hint);
       li.addEventListener('mousedown', (e) => { e.preventDefault(); window.yard.pickSuggestion(i); });
       list.appendChild(li);
     });
+    const sel = list.querySelector('li.sel');
+    if (sel) sel.scrollIntoView({ block: 'nearest' });
   });
 
   // Closed from outside (a page was chosen, another tab opened ...): start
@@ -130,6 +166,7 @@
   let sources = []; // cited, in order: { url, title }
   let found = []; // pages the search turned up
   let stage = '';
+  let followText = ''; // the follow-up being answered
 
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return u; } };
   const COLORS = ['#D9B77C', '#8FC7A8', '#9CB6F0', '#E7A38B', '#C5A6E8', '#E3D07A', '#86C9D6', '#F0A6C0'];
@@ -218,6 +255,9 @@
     stage = '';
     $('ans-text').textContent = '';
     $('ans-sources').textContent = '';
+    $('follow').hidden = true;
+    if (!followText) { $('ans-q').hidden = true; }
+    followText = '';
     $('found').textContent = '';
     $('found').classList.remove('gone');
     $('step').textContent = '';
@@ -286,6 +326,7 @@
       if (!text.trim()) { setStep('No answer this time. The results are below.'); }
       render();
       renderSources();
+      if (text.trim()) { $('follow').hidden = false; $('follow-q').value = ''; }
     } else if (e.type === 'error') {
       ans.classList.remove('working', 'searching', 'writing');
       ans.classList.add('err');
@@ -300,6 +341,17 @@
   });
   $('ans-more').addEventListener('click', () => { expanded = true; $('ans-more').hidden = true; ans.style.overflowY = 'auto'; reportHeight(); });
   $('ans-ask').addEventListener('click', () => { $('ans-ask').hidden = true; window.yard.askAnswer(); });
+  $('follow').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = $('follow-q').value.trim();
+    if (!f) return;
+    const before = text;
+    followText = f;
+    $('ans-q').textContent = f;
+    $('ans-q').hidden = false;
+    $('follow').hidden = true;
+    window.yard.followUp(current, before.slice(0, 6000), f);
+  });
   $('ans-setup-go').addEventListener('click', (e) => { e.preventDefault(); window.yard.cardAction('ai-settings'); });
 
   window.yard.onSearchSnapshot((src) => { $('snap').src = src; $('snap').classList.add('on'); });

@@ -30,6 +30,7 @@
         <div class="ans-step"><span class="ans-label">Yard Answer</span><span id="step"></span></div>
         <div id="found" aria-hidden="true"></div>
       </div>
+      <div id="ans-q" hidden></div>
       <div id="ans-text"></div>
       <div id="ans-foot">
         <div id="ans-sources"></div>
@@ -37,6 +38,7 @@
           <span class="ans-fine">AI can make mistakes. Check the sources.</span>
           <button id="ans-more" class="link" hidden>Show more</button>
         </div>
+        <form id="follow" hidden><span class="mini-orb" aria-hidden="true"><i></i><i></i></span><input id="follow-q" placeholder="Ask a follow-up question…" spellcheck="false" autocomplete="off" maxlength="500" aria-label="Ask a follow-up question"><button type="submit" aria-label="Ask">↑</button></form>
       </div>
       <button id="ans-ask" class="ask" hidden>✦ Get an AI answer with sources</button>
       <p id="ans-setup" class="ans-setup" hidden>✦ Want a quick AI answer with sources at the top of your searches? <a href="#" id="ans-setup-go">Add your AI key in Settings</a></p>
@@ -48,7 +50,7 @@
         <ul id="sugs" role="listbox" aria-label="Suggestions"></ul>
       </div>
     </div>
-    <footer><span class="when-results">Results from <b id="engine">your search engine</b> · Pick one to open it full-size · Ctrl+click opens a new tab · Esc closes</span><span class="when-typing">↑ ↓ to choose · Enter to search <b id="engine2">your search engine</b> · Esc closes</span></footer>
+    <footer><span class="when-results">Results from <b id="engine">your search engine</b> · Pick one to open it full-size · Ctrl+click opens a new tab · Esc closes</span><span class="when-typing">↑ ↓ to choose · Enter opens · Shift+Enter asks Yard · Alt+Enter opens a new tab · Esc closes<b id="engine2" hidden></b></span></footer>
   </section>
   <script src="theme.js"></script>
   <script src="search.js"></script>
