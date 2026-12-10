@@ -24,9 +24,10 @@
     ai: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
     tab: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 9h18',
     action: 'M13 3 5 14h6l-1 7 8-11h-6z',
+    download: 'M12 4v11m-5-5 5 5 5-5M5 20h14',
   };
   const GROUPS = {
-    top: 'Top match', action: 'Actions', tab: 'Open tabs', ask: 'Ask Yard', search: 'Search the web', page: 'History and bookmarks',
+    top: 'Top match', recall: 'From your history', action: 'Actions', tab: 'Open tabs', ask: 'Ask Yard', search: 'Search the web', page: 'History and bookmarks', download: 'Downloads',
   };
   const strip = (u) => String(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
   const icon = (type) => {
@@ -53,7 +54,68 @@
   let lastKeys = '';
 
   // Typing in the address bar: the window opens and lists suggestions.
+  const NOTHING = {
+    tabs: 'No other open tabs match.', history: 'Nothing in your history matches.', bookmarks: 'No bookmarks match.',
+    ask: 'Type a question for Yard.', web: 'Type something to search the web.', all: '',
+  };
+  for (const b of document.querySelectorAll('#filters button')) {
+    b.addEventListener('mousedown', (e) => { e.preventDefault(); window.yard.searchFilter(b.dataset.f); });
+  }
+  // ---- Yard Peek
+  let peekNow = '';
+  window.yard.onPeek((p) => {
+    const box = $('peek');
+    document.documentElement.classList.toggle('peeking', !!p);
+    box.hidden = !p;
+    if (!p) { peekNow = ''; return; }
+    const fresh = p.url !== peekNow;
+    peekNow = p.url;
+    $('peek-site').textContent = [p.site, p.host].filter(Boolean).join(' · ') + (p.open ? ' · open in a tab' : '');
+    $('peek-title').textContent = p.title || p.host;
+    $('peek-desc').textContent = p.loading ? 'Taking a look…' : (p.desc || p.text || 'This page has no description.');
+    box.classList.toggle('loading', !!p.loading);
+    const img = $('peek-img');
+    if (fresh || !p.loading) {
+      img.textContent = '';
+      img.className = '';
+      if (p.image) {
+        const i = new Image();
+        i.alt = '';
+        i.onerror = () => { img.className = 'none'; img.textContent = (p.host || '?').charAt(0).toUpperCase(); };
+        i.src = p.image;
+        img.appendChild(i);
+      } else if (!p.loading) { img.className = 'none'; img.textContent = (p.host || '?').charAt(0).toUpperCase(); }
+    }
+    $('peek-open').textContent = p.open ? 'Switch to tab' : 'Open';
+    $('peek-ai').hidden = !p.canSummarise;
+    if (fresh) { $('peek-sum').hidden = true; $('peek-sum-text').textContent = ''; }
+  });
+  window.yard.onPeekSummary((m) => {
+    if (m.url !== peekNow) return;
+    $('peek-sum').hidden = false;
+    $('peek-sum').classList.toggle('busy', !m.done && !m.error);
+    $('peek-sum-text').textContent = m.error || m.text || '';
+    if (m.done || m.error) $('peek-ai').hidden = true;
+  });
+  $('peek-open').addEventListener('mousedown', (e) => { e.preventDefault(); window.yard.peekOpen(false); });
+  $('peek-new').addEventListener('mousedown', (e) => { e.preventDefault(); window.yard.peekOpen(true); });
+  $('peek-ai').addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    $('peek-ai').hidden = true;
+    $('peek-sum').hidden = false;
+    $('peek-sum').classList.add('busy');
+    $('peek-sum-text').textContent = 'Reading the page…';
+    window.yard.peekSummary();
+  });
+
   window.yard.onSearchTyping((m) => {
+    for (const b of document.querySelectorAll('#filters button')) {
+      const on = b.dataset.f === (m.filter || 'all');
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    }
+    $('nothing').hidden = m.items.length > 0;
+    $('nothing').textContent = NOTHING[m.filter] || '';
     $('q').value = m.query;
     $('q').readOnly = true;
     $('engine').textContent = m.engine;
@@ -103,15 +165,18 @@
       const note = document.createElement('div');
       note.className = 'note';
       if (item.type === 'tab') note.textContent = strip(item.url);
-      else if (item.type === 'action') note.textContent = item.sub || '';
+      else if (item.type === 'action' || item.type === 'download') note.textContent = item.sub || '';
       else if (item.type === 'bookmark') note.textContent = `${strip(item.url)} · bookmark`;
-      else if (item.type === 'history') note.textContent = strip(item.url);
+      else if (item.type === 'history') note.textContent = item.sub || strip(item.url);
       else if (item.type === 'ask' && item.sub) note.textContent = item.sub;
       if (note.textContent) main.appendChild(note);
       const hint = document.createElement('div');
       hint.className = 'sub';
       if (item.type === 'tab') hint.textContent = 'Switch to tab';
       else if (item.type === 'action') hint.textContent = 'Do it';
+      else if (item.type === 'download') hint.textContent = 'Open file';
+      else if (item.busy) { hint.textContent = ''; li.classList.add('busy'); }
+      else if (item.type === 'ask' && item.group === 'recall') hint.textContent = item.action ? 'Ask Yard' : '';
       else if (item.type === 'ask' || item.type === 'ai') hint.textContent = item.type === 'ai' ? 'Ask the assistant' : 'Ask Yard';
       else if (item.type === 'search') hint.textContent = item.remote ? '' : `Search ${item.engine || m.engine}`;
       else if (item.type === 'url') hint.textContent = 'Open';
@@ -209,10 +274,37 @@
     });
     return h.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
   }
+  // The AI ends its answer with "RELATED: q1 | q2"; that line becomes the
+  // "Explore further" questions instead of showing as text.
+  function splitRelated(all) {
+    const m = all.match(/(^|\n)\s*\**RELATED\**:?([\s\S]*)$/i);
+    if (m) {
+      return { body: all.slice(0, m.index), related: m[2].split('|').map((q) => q.replace(/\[\[?\d+\]?\]/g, '').replace(/[*_]/g, '').trim()).filter((q) => q.length > 3 && q.length < 140).slice(0, 3) };
+    }
+    // Hide a half-written marker while it streams in.
+    const tail = all.match(/\n\s*([A-Z]{1,7})$/);
+    if (tail && 'RELATED'.startsWith(tail[1])) return { body: all.slice(0, tail.index), related: [] };
+    return { body: all, related: [] };
+  }
+
+  function renderExplore() {
+    const { related } = splitRelated(text);
+    const box = $('explore');
+    box.hidden = !related.length;
+    const list = $('explore-list');
+    list.textContent = '';
+    for (const q of related) {
+      const b = document.createElement('button');
+      b.textContent = q;
+      b.addEventListener('click', () => window.yard.exploreQuestion(q));
+      list.appendChild(b);
+    }
+  }
+
   function render() {
     const out = [];
     let list = null;
-    for (const raw of text.split(/\n/)) {
+    for (const raw of splitRelated(text).body.split(/\n/)) {
       const line = raw.trimEnd();
       const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
       if (bullet) { if (!list) { list = []; out.push(list); } list.push(bullet[1]); continue; }
@@ -256,6 +348,7 @@
     $('ans-text').textContent = '';
     $('ans-sources').textContent = '';
     $('follow').hidden = true;
+    $('explore').hidden = true;
     if (!followText) { $('ans-q').hidden = true; }
     followText = '';
     $('found').textContent = '';
@@ -326,6 +419,7 @@
       if (!text.trim()) { setStep('No answer this time. The results are below.'); }
       render();
       renderSources();
+      renderExplore();
       if (text.trim()) { $('follow').hidden = false; $('follow-q').value = ''; }
     } else if (e.type === 'error') {
       ans.classList.remove('working', 'searching', 'writing');
@@ -345,7 +439,7 @@
     e.preventDefault();
     const f = $('follow-q').value.trim();
     if (!f) return;
-    const before = text;
+    const before = splitRelated(text).body;
     followText = f;
     $('ans-q').textContent = f;
     $('ans-q').hidden = false;

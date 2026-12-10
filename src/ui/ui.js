@@ -349,7 +349,7 @@ for (const btn of document.querySelectorAll('#sidebar [data-page]')) {
 }
 
 // ------------------------------------------------ address bar suggestions
-const sug = { items: [], selected: -1, typed: '', shown: false, seq: 0 };
+const sug = { items: [], selected: -1, typed: '', shown: false, seq: 0, filter: 'all', shownFilter: 'all' };
 
 function sugRect() {
   const r = $('field').getBoundingClientRect();
@@ -357,12 +357,20 @@ function sugRect() {
 }
 
 function showSug() {
-  if (!sug.items.length || document.activeElement !== address) { hideSug(); return; }
+  // With a filter chip picked, the window stays open even when nothing matches.
+  if ((!sug.items.length && sug.shownFilter === 'all') || document.activeElement !== address) { hideSug(); return; }
   sug.shown = true;
-  window.yard.showSuggestions({ items: sug.items, selected: sug.selected, query: sug.typed, rect: sugRect() });
+  // Moving to another row while peeking previews that one instead.
+  const cur = sug.items[sug.selected];
+  if (sug.peek && (!cur || cur.url !== sug.peek)) {
+    sug.peek = cur && /^https?:/.test(cur.url || '') ? cur.url : '';
+    window.yard.peek(sug.peek);
+  }
+  window.yard.showSuggestions({ items: sug.items, selected: sug.selected, query: sug.typed, rect: sugRect(), filter: sug.shownFilter });
 }
 
 function hideSug() {
+  sug.peek = '';
   if (!sug.shown) return;
   sug.shown = false;
   window.yard.hideSuggestions();
@@ -372,14 +380,16 @@ async function updateSuggestions(allowInline) {
   const typed = address.value;
   const seq = ++sug.seq;
   sug.typed = typed;
-  if (!typed.trim()) { sug.items = []; sug.selected = -1; hideSug(); return; }
+  if (!typed.trim() && sug.filter === 'all') { sug.items = []; sug.selected = -1; hideSug(); return; }
+  if (/^\?/.test(typed.trim())) sug.shownFilter = 'all';
   if (/^\?/.test(typed.trim())) {
     sug.items = [{ type: 'ai', group: 'ask', title: typed.trim().replace(/^\?\s*/, '') || 'Ask the assistant', value: typed.trim(), fill: typed }];
     sug.selected = 0;
     showSug();
     return;
   }
-  const local = await window.yard.suggestLocal(typed);
+  const local = await window.yard.suggestLocal(typed, sug.filter);
+  sug.shownFilter = local.filter || 'all';
   if (seq !== sug.seq || address.value !== typed) return;
   let items = local.items;
   if (allowInline && local.inline && local.inline.toLowerCase().startsWith(typed.toLowerCase())) {
@@ -438,9 +448,24 @@ function openPick(item, how = '') {
     window.yard.searchAction(`ask:${(item && item.type !== 'url' && item.type !== 'tab' ? text : sug.typed || text).trim()}`);
     return;
   }
+  if (how === 'tab' && item && item.alt) {
+    hideSug(); sug.items = []; address.blur();
+    window.yard.searchAction(item.alt);
+    return;
+  }
   if (how === 'tab' && (!item || !item.action)) {
     hideSug(); sug.items = []; address.blur();
     window.yard.openNewTab(text);
+    return;
+  }
+  if (item && item.action && item.action.startsWith('recall-ai:')) {
+    // Stays open: Yard's answer replaces the rows when it comes.
+    if (item.busy) return;
+    item.busy = true;
+    item.title = 'Looking through your history…';
+    item.sub = '';
+    showSug();
+    window.yard.searchAction(item.action);
     return;
   }
   if (item && item.action) {
@@ -452,17 +477,27 @@ function openPick(item, how = '') {
 }
 
 let handoffAt = 0;
-address.addEventListener('focus', () => { if (Date.now() - handoffAt > 800) address.select(); $('sec').hidden = true; $('field').classList.remove('has-sec'); });
+address.addEventListener('focus', () => { if (!sug.shown) sug.filter = 'all'; if (Date.now() - handoffAt > 800) address.select(); $('sec').hidden = true; $('field').classList.remove('has-sec'); });
 address.addEventListener('input', (e) => {
   updateSuggestions(/^insert(Text|CompositionText|FromPaste)?$/.test(e.inputType || '') && e.inputType !== 'insertFromPaste');
 });
 address.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowDown') { e.preventDefault(); moveSelection(1); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); moveSelection(-1); }
+  else if (e.key === 'Tab' && !e.shiftKey && sug.shown) {
+    // Yard Peek: a quick look at the highlighted page; Tab again closes it.
+    e.preventDefault();
+    const it = sug.items[sug.selected];
+    if (!it || !/^https?:/.test(it.url || '')) return;
+    const url = it.url;
+    sug.peek = sug.peek === url ? '' : url;
+    window.yard.peek(sug.peek);
+  }
   else if (e.key === 'Enter') {
     const pick = sug.shown && sug.selected >= 0 ? sug.items[sug.selected] : null;
     openPick(pick, e.shiftKey ? 'ask' : e.altKey ? 'tab' : '');
   } else if (e.key === 'Escape') {
+    if (sug.peek) { sug.peek = ''; window.yard.peek(''); return; }
     if (sug.shown) { hideSug(); address.value = sug.typed; } else { address.value = state.url || ''; address.blur(); }
   }
 });
@@ -474,6 +509,34 @@ address.addEventListener('blur', () => {
     render();
   }, 180);
 });
+// Yard's AI looked through the history for what was described.
+window.yard.onRecallAi((m) => {
+  const words = sug.typed.trim().replace(/^\/history\s*/i, '');
+  if (!m || m.query !== words) return;
+  const rest = sug.items.filter((x) => x.group !== 'recall');
+  const before = sug.items.filter((x) => x.group === 'recall' && !x.action);
+  // Yard's picks first, then what was already found that it didn't pick.
+  const extra = before.filter((x) => !m.items.some((y) => y.url === x.url));
+  const note = {
+    type: 'ask', group: 'recall', value: sug.typed, fill: sug.typed,
+    title: m.failed ? 'Yard couldn’t reach your AI just now' : (before.length ? 'Yard didn’t find anything else' : 'Yard didn’t find it in your history'),
+    sub: m.failed ? 'Check your AI key in Settings' : 'Try other words, or search the web',
+  };
+  const rows = m.items.length ? [...m.items, ...extra] : [...before, note];
+  const at = sug.items.findIndex((x) => x.group === 'recall');
+  sug.items = at < 0 ? [...rows, ...rest] : [...rest.slice(0, at), ...rows, ...rest.slice(at)];
+  sug.selected = Math.max(0, sug.items.indexOf(rows[0]));
+  showSug();
+});
+
+// A filter chip picked in the Yard Search window.
+window.yard.onSuggestFilter((id) => {
+  sug.filter = id;
+  if (/^\/(ask|tabs|history|bookmarks)\b\s*/i.test(address.value)) address.value = address.value.replace(/^\/\w+\s*/, '');
+  address.focus();
+  updateSuggestions(false);
+});
+
 window.yard.onSuggestPicked((i) => {
   const item = sug.items[i];
   if (item) openPick(item);

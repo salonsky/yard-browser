@@ -46,6 +46,7 @@ function render(payload) {
   $('httpsOnly').checked = values.httpsOnly;
   $('searchWindow').checked = values.searchWindow;
   $('reduceMotion').checked = !!values.reduceMotion;
+  $('recall').checked = values.recall !== false;
   for (const id of ['restoreTabs', 'sleepTabs', 'safeBrowsing', 'localNews']) $(id).checked = values[id];
   $('secureDns').value = values.secureDns;
   $('defaultZoom').value = String(values.defaultZoom);
@@ -64,7 +65,7 @@ $('uiScale').addEventListener('change', (e) => window.yard.setSetting('uiScale',
 $('defaultZoom').addEventListener('change', (e) => window.yard.setSetting('defaultZoom', Number(e.target.value)));
 $('open-passwords').addEventListener('click', () => window.yard.openPage('passwords'));
 $('open-import').addEventListener('click', () => window.yard.openPage('import'));
-for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions', 'httpsOnly', 'searchWindow', 'reduceMotion', 'restoreTabs', 'sleepTabs', 'safeBrowsing']) {
+for (const id of ['bookmarksBar', 'weather', 'compactSidebar', 'savePasswords', 'searchSuggestions', 'httpsOnly', 'searchWindow', 'reduceMotion', 'recall', 'restoreTabs', 'sleepTabs', 'safeBrowsing']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.checked));
 }
 

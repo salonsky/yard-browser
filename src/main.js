@@ -13,6 +13,8 @@ const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('.
 const countries = require('./countries');
 const extensionsLib = require('./extensions');
 const actions = require('./actions');
+const recall = require('./recall');
+const peekLib = require('./peek');
 let exts = null;
 const { isBlockedHost } = require('./blocklist');
 const { CITIES } = require('./cities');
@@ -94,6 +96,7 @@ const DEFAULT_SETTINGS = {
   aiAnswers: 'questions',
   country: 'TT',
   reduceMotion: false,
+  recall: true,
   bank: 'none',
   bankUrl: '',
   localNews: true,
@@ -135,6 +138,10 @@ let typingRows = 0;
 let typingCloseTimer = null;
 let typingCard = null; // instant answer card shown above the suggestions
 let typingHeads = 0; // group headings among the suggestions
+let typingFilter = 'all'; // the filter chip picked in the search window
+let peekUrl = ''; // the page being previewed with Yard Peek
+let peekSeq = 0;
+const peekCache = new Map(); // url -> preview
 let answerRun = null; // { id, controller } for the Yard Answer being written
 let answerHeight = 0; // height of the answer area, reported by the window
 let answerSeq = 0;
@@ -181,6 +188,7 @@ function validSetting(key, value) {
     case 'httpsOnly':
     case 'searchWindow':
     case 'reduceMotion':
+    case 'recall':
     case 'restoreTabs':
     case 'sleepTabs':
     case 'safeBrowsing':
@@ -299,6 +307,7 @@ function applySettings() {
 function setSetting(key, value) {
   if (!validSetting(key, value)) return;
   if (key === 'country' && value !== getSettings().country) changeCountry(value);
+  if (key === 'recall' && value === false && recallStore) { recallStore.data = {}; recallStore.save(); }
   settingsStore.data[key] = value;
   settingsStore.save();
   applySettings();
@@ -439,6 +448,66 @@ function layout() {
 
 // -------------------------------------------------------------- history
 
+// ---- Yard Recall: a short piece of each page's words, kept on this
+// computer so a page can be found later by describing it.
+let recallStore = null;
+let recallSaveTimer = null;
+function bankHosts() {
+  const list = [];
+  for (const p of Object.values(countries.PROFILES)) for (const b of p.banks || []) { try { list.push(new URL(b.url).hostname.replace(/^(www|online|republiconline)\./, '')); } catch (_) { /* skip */ } }
+  const own = getSettings().bankUrl;
+  if (own) { try { list.push(new URL(own).hostname.replace(/^www\./, '')); } catch (_) { /* skip */ } }
+  return list;
+}
+function rememberPage(tab) {
+  if (!recallStore || !getSettings().recall || tab.private || !isLive(tab)) return;
+  const wc = tab.view.webContents;
+  const url = wc.getURL();
+  if (!recall.keepable(url, bankHosts())) return;
+  setTimeout(async () => {
+    if (!isLive(tab) || wc.getURL() !== url) return;
+    try {
+      const r = await wc.executeJavaScriptInIsolatedWorld(999, [{ code: recall.READ_PAGE }]);
+      if (!r) return;
+      recallStore.data[url] = { title: String(r.title || '').slice(0, 200), desc: String(r.desc || '').slice(0, 300), text: String(r.text || '').slice(0, recall.TEXT_CHARS), at: Date.now() };
+      clearTimeout(recallSaveTimer);
+      recallSaveTimer = setTimeout(() => { recallStore.data = recall.prune(recallStore.data); recallStore.save(); }, 4000);
+    } catch (_) { /* page went away */ }
+  }, 2500);
+}
+
+// Ask the AI which pages in the history match a description.
+async function recallWithAi(query) {
+  const d = aiData();
+  const key = aiKey(d.provider);
+  const model = d.models[d.provider];
+  if (!key || !model || !recallStore) return null;
+  const range = recall.timeRange(query);
+  const since = range ? range[0] : Date.now() - 21 * 86400000;
+  const until = range ? range[1] : Date.now();
+  const seen = new Set();
+  const list = [];
+  for (const h of history.data) {
+    if (list.length >= 120) break;
+    if (!isWeb(h.url) || seen.has(h.url) || h.time < since || h.time > until) continue;
+    seen.add(h.url);
+    const p = recallStore.data[h.url] || {};
+    list.push({ url: h.url, title: h.title || p.title || h.url, time: h.time, line: `${list.length + 1}. ${h.title || p.title || ''} | ${hostOfUrl(h.url)} | ${recall.when(h.time)} | ${(p.desc || p.text || '').slice(0, 140)}` });
+  }
+  if (!list.length) return [];
+  let out = '';
+  try {
+    await ai.streamChat({
+      provider: d.provider, key, model, maxTokens: 60, fetchFn: net.fetch,
+      system: 'You help someone find a web page they visited before. You get a numbered list of pages from their browsing history (title | site | when | a few words from the page). Reply with only the numbers of the pages that match what they describe, best match first, at most 5, separated by commas. If none match, reply NONE.',
+      messages: [{ role: 'user', content: `I'm looking for: ${query}\n\nMy history:\n${list.map((x) => x.line).join('\n')}` }],
+      onText: (t) => { out += t; },
+    });
+  } catch (_) { return null; }
+  const nums = [...new Set((out.match(/\d+/g) || []).map(Number))].filter((n) => n >= 1 && n <= list.length).slice(0, 5);
+  return nums.map((n) => list[n - 1]);
+}
+
 function addHistory(url, title) {
   if (!history) return;
   history.data.unshift({ url, title: title || url, time: Date.now() });
@@ -513,6 +582,44 @@ function wireDownloads(ses) {
 }
 
 const findDownload = (id) => downloads.data.find((d) => d.id === id);
+function openDownload(id) {
+  const d = findDownload(id);
+  if (!d || d.state !== 'completed' || !fs.existsSync(d.path)) return false;
+  // Programs and scripts are never launched from the browser, only shown in their folder.
+  if (RISKY_EXTENSIONS.has(path.extname(d.path).toLowerCase())) {
+    shell.showItemInFolder(d.path);
+    return false;
+  }
+  shell.openPath(d.path);
+  return true;
+}
+
+// Downloaded files whose names match what was typed ("my downloaded pdf",
+// "invoice", "/downloads tiles").
+const FILE_WORDS = { pdf: ['.pdf'], document: ['.pdf', '.doc', '.docx', '.odt', '.rtf', '.txt'], doc: ['.doc', '.docx'], word: ['.doc', '.docx'],
+  spreadsheet: ['.xls', '.xlsx', '.csv', '.ods'], excel: ['.xls', '.xlsx', '.csv'], photo: ['.jpg', '.jpeg', '.png', '.heic', '.webp'],
+  picture: ['.jpg', '.jpeg', '.png', '.heic', '.webp', '.gif'], image: ['.jpg', '.jpeg', '.png', '.heic', '.webp', '.gif', '.svg'],
+  video: ['.mp4', '.mov', '.mkv', '.webm'], music: ['.mp3', '.m4a', '.wav'], zip: ['.zip', '.rar', '.7z'] };
+function downloadMatches(text, limit = 3) {
+  const t = String(text || '').toLowerCase();
+  const mentions = /\bdownload(s|ed)?\b|\bfile\b/.test(t);
+  const kinds = Object.keys(FILE_WORDS).filter((k) => new RegExp(`\\b${k}s?\\b`).test(t));
+  const exts = kinds.flatMap((k) => FILE_WORDS[k]);
+  const ws = t.replace(/[^a-z0-9.]+/g, ' ').split(' ').filter((w) => w.length > 2 && !/^(the|and|for|find|my|downloaded|downloads?|files?|where|that|this|from|with|open|show|last|yesterday|today|week)$/.test(w) && !FILE_WORDS[w] && !FILE_WORDS[w.replace(/s$/, '')]);
+  if (!mentions && !ws.length) return [];
+  const out = [];
+  for (const d of downloads.data) {
+    if (d.state !== 'completed') continue;
+    const name = String(d.name || '').toLowerCase();
+    if (exts.length && !exts.some((e) => name.endsWith(e))) continue;
+    const hit = ws.filter((w) => name.includes(w)).length;
+    if (ws.length ? hit < Math.ceil(ws.length * 0.6) : !(mentions && (exts.length || out.length < limit))) continue;
+    if (!mentions && !exts.length && ws.length && hit < ws.length) continue;
+    out.push(d);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
 
 // ----------------------------------------------------------------- tabs
 
@@ -572,7 +679,7 @@ function wire(tab) {
   // Yard's own pages get the current settings as soon as they load.
   wc.on('did-finish-load', () => {
     if (isInternal(wc.getURL())) wc.send('settings', settingsPayload());
-    else if (isWeb(wc.getURL())) detectLanguage(tab);
+    else if (isWeb(wc.getURL())) { detectLanguage(tab); rememberPage(tab); }
   });
 
   // Links that ask for a new window open as a new tab instead.
@@ -1669,7 +1776,7 @@ async function aiAsk(sender, id, messages, usePage) {
   aiRequests.set(id, controller);
   try {
     await ai.streamChat({
-      provider: d.provider, key, model, system: ai.systemPrompt(d.about), messages: list,
+      provider: d.provider, key, model, system: ai.systemPrompt(d.about, here()), messages: list,
       onText: (text) => send({ type: 'text', text }), signal: controller.signal, fetchFn: net.fetch,
     });
     send({ type: 'done' });
@@ -1703,6 +1810,69 @@ function ensureAssistant() {
   return assistant;
 }
 
+// ---- Yard Peek: preview a page from the search window.
+async function peekPage(url) {
+  if (!searchOpen || searchMode !== 'typing') return;
+  if (!url) { peekUrl = ''; layoutSearch(); toOverlay('search:peek', null); return; }
+  if (!isWeb(url)) return;
+  peekUrl = url;
+  const seq = ++peekSeq;
+  layoutSearch();
+  const kept = recallStore && recallStore.data[url];
+  const open = tabs.find((t) => !t.private && tabUrl(t) === url);
+  const base = { url, host: hostOfUrl(url).replace(/^www\./, ''), title: (open && tabTitle(open)) || (kept && kept.title) || '', desc: (kept && kept.desc) || '', open: !!open, aiReady: aiReady() };
+  toOverlay('search:peek', { ...base, loading: true });
+  let info = peekCache.get(url);
+  if (!info) {
+    info = { title: '', desc: '', site: '', image: '', text: (kept && kept.text) || '' };
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 7000);
+      const res = await net.fetch(url, { signal: ctrl.signal, headers: { accept: 'text/html,application/xhtml+xml' }, credentials: 'omit' });
+      clearTimeout(timer);
+      if (res.ok && /html/i.test(res.headers.get('content-type') || '')) {
+        const reader = res.body.getReader();
+        let html = '';
+        const dec = new TextDecoder();
+        while (html.length < 600000) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          html += dec.decode(value, { stream: true });
+        }
+        try { reader.cancel(); } catch (_) { /* done */ }
+        const p = peekLib.parse(html, res.url || url);
+        info = { ...p, text: p.text || info.text };
+      }
+    } catch (_) { /* show what we have */ }
+    peekCache.set(url, info);
+    if (peekCache.size > 40) peekCache.delete(peekCache.keys().next().value);
+  }
+  let shot = '';
+  if (open && isLive(open)) {
+    try { shot = (await open.view.webContents.capturePage()).resize({ width: 520 }).toDataURL(); } catch (_) { /* none */ }
+  }
+  if (seq !== peekSeq || peekUrl !== url) return;
+  toOverlay('search:peek', { ...base, title: info.title || base.title || base.host, desc: info.desc || base.desc, site: info.site, image: shot || info.image, text: info.text.slice(0, 600), canSummarise: aiReady() && !!(info.text || info.desc) });
+}
+
+async function peekSummary(url) {
+  const info = peekCache.get(url);
+  if (!info || !aiReady() || url !== peekUrl) return;
+  const d = aiData();
+  let out = '';
+  try {
+    await ai.streamChat({
+      provider: d.provider, key: aiKey(d.provider), model: d.models[d.provider], maxTokens: 300, fetchFn: net.fetch,
+      system: `${ai.systemPrompt(d.about, here())}\nSummarise the web page you are given in 2 or 3 short plain sentences. No headings, no lists.`,
+      messages: [{ role: 'user', content: `Title: ${info.title}\nAddress: ${url}\nDescription: ${info.desc}\n\n${info.text}` }],
+      onText: (t) => { out += t; if (url === peekUrl) toOverlay('search:peek-summary', { url, text: out }); },
+    });
+    toOverlay('search:peek-summary', { url, text: out, done: true });
+  } catch (err) {
+    toOverlay('search:peek-summary', { url, error: err instanceof ai.AiError ? err.message : 'Yard couldn’t reach your AI just now.' });
+  }
+}
+
 // Carry out a row picked in the Yard Search window (see actions.js).
 function runAction(action) {
   if (typeof action !== 'string' || action.length > 600) return;
@@ -1727,6 +1897,8 @@ function runAction(action) {
     case 'reopen': reopenClosedTab(); break;
     case 'private': if (!workOn()) createTab(NEWTAB_URL, true, { private: true }); break;
     case 'new-tab': createTab(NEWTAB_URL, true); break;
+    case 'download': openDownload(arg); break;
+    case 'download-show': { const d = findDownload(arg); if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path); break; }
     case 'ask': if (arg.trim()) openSearch(arg, undefined, { ask: true }); break;
     default: break;
   }
@@ -1767,10 +1939,10 @@ function searchGeometry() {
   // While typing, a compact window just big enough for the suggestions;
   // it grows to full size when the results come.
   const typing = searchMode === 'typing';
-  const pw = Math.max(320, Math.min(typing ? 760 : 1000, a.w - 56));
+  const pw = Math.max(320, Math.min(typing && !peekUrl ? 760 : 1000, a.w - 56));
   const full = Math.max(240, a.h - 48);
   const ph = typing
-    ? Math.min(full, SEARCH_HEADER + SEARCH_FOOTER + 20 + Math.max(1, typingRows) * 44 + typingHeads * 28 + (typingCard ? 92 : 0))
+    ? Math.min(full, Math.max(peekUrl ? 600 : 0, SEARCH_HEADER + SEARCH_FOOTER + 20 + 44 + Math.max(1, typingRows) * 44 + typingHeads * 28 + (typingCard ? 92 : 0)))
     : full;
   const px = Math.round((a.w - pw) / 2);
   const py = 24;
@@ -1894,11 +2066,13 @@ function typeSearch(payload) {
   searchMode = 'typing';
   typingRows = items.length;
   typingHeads = new Set(items.map((i) => i.group || 'search')).size;
+  typingFilter = FILTERS.includes(payload.filter) ? payload.filter : 'all';
+  if (payload.peek === false && peekUrl) { peekUrl = ''; toOverlay('search:peek', null); }
   searchOpen = true;
   layoutSearch();
   const query = String(payload.query || '');
   toOverlay('search:typing', {
-    query, items, selected: Number(payload.selected), engine: engine.name, first,
+    query, items, selected: Number(payload.selected), engine: engine.name, first, filter: typingFilter,
   });
   updateCard(query);
   if (first) {
@@ -2018,7 +2192,7 @@ async function runAnswer(query, earlier) {
   send({ type: 'start', provider: ai.PROVIDERS[d.provider].name.replace(/ \(.*\)$/, '') });
   try {
     await ai.streamSearchAnswer({
-      provider: d.provider, key, model, system: ai.answerPrompt(d.about),
+      provider: d.provider, key, model, system: ai.answerPrompt(d.about, here()),
       question: earlier
         ? `Earlier I searched: ${earlier.question}\nYour answer was:\n${earlier.answer}\n\nMy follow-up question: ${query}`
         : query,
@@ -2107,6 +2281,7 @@ async function openSearch(query, localOverride, opts = {}) {
 
 function closeSearch(focusTab = true) {
   clearTimeout(typingCloseTimer);
+  peekUrl = '';
   stopAnswer();
   typingCard = null;
   cardSeq += 1;
@@ -2208,12 +2383,16 @@ function engineInfo() {
 // Rows for the Yard Search window, in groups: the top match, actions,
 // open tabs, Ask Yard, web search, then history and bookmarks. The address
 // bar adds the search engine's suggestions to the "search" group.
-function localSuggestions(text) {
+const FILTERS = ['all', 'web', 'ask', 'tabs', 'history', 'bookmarks'];
+function localSuggestions(text, filterId) {
   const typed = String(text || '').slice(0, 300);
+  const filter = FILTERS.includes(filterId) ? filterId : 'all';
   const t = activeTab();
   const openTabs = tabs.filter((x) => !x.private).map((x) => ({ id: x.id, title: tabTitle(x), url: tabUrl(x), active: x === t }));
   const page = t && !t.private && isWeb(tabUrl(t)) ? { url: tabUrl(t), title: tabTitle(t) } : null;
-  const pre = actions.prefix(typed);
+  // A typed "/tabs ..." wins; otherwise a picked filter chip acts the same way.
+  let pre = actions.prefix(typed);
+  if (!pre && filter !== 'all' && filter !== 'web') pre = { kind: filter, text: typed.trim() };
   const words = pre ? pre.text : typed.trim();
   const base = suggest.build(pre ? words : typed, history.data, bookmarks.data, engineInfo().name);
   const host = (u) => hostOfUrl(u).replace(/^www\./, '');
@@ -2236,9 +2415,31 @@ function localSuggestions(text) {
   const tabItem = (r, group) => ({ type: 'tab', group, title: r.title, url: r.url, value: r.url, fill: bare(r.url), action: `tab:${r.id}` });
   if (top) out.push(top.kind === 'tab' ? tabItem(top.row, 'top') : { ...top.row, group: 'top' });
 
+  // Yard Recall: "the video about exercise I watched yesterday".
+  const recallRows = [];
+  const recallAsked = words && ((pre && pre.kind === 'history') || (!pre && recall.soundsLikeRecall(words) && !/\bdownload(s|ed)?\b/i.test(words)));
+  if (recallAsked && recallStore) {
+    for (const r of recall.search(words, history.data, recallStore.data, Date.now(), pre ? 8 : 4)) {
+      recallRows.push({ type: 'history', group: 'recall', title: r.title, url: r.url, value: r.url, fill: bare(r.url),
+        sub: [r.when = recall.when(r.time), r.snippet].filter(Boolean).join(' · ') });
+    }
+    if (aiReady() && words.split(/\s+/).length >= 3) {
+      recallRows.push({ type: 'ask', group: 'recall', title: 'Ask Yard to look through your history', value: words, fill: typed,
+        action: `recall-ai:${words}`, sub: recallRows.length ? 'If these aren’t it' : 'Yard reads your history list to find it' });
+    }
+    if (!pre) out.push(...recallRows);
+  }
+
   const found = pre ? [] : actions.match(typed, { tabs: openTabs, page, theme: getSettings().theme, aiReady: aiReady() });
   const act = (a) => ({ type: 'action', group: 'action', title: a.title, sub: a.sub, value: a.title, fill: typed, action: a.action });
+  // Downloaded files by name.
+  const files = !pre || pre.kind === 'downloads' ? downloadMatches(words, pre ? 8 : 3) : [];
+  const fileRows = files.map((f) => ({ type: 'download', group: 'download', title: f.name, value: f.name, fill: typed,
+    action: `download:${f.id}`, alt: `download-show:${f.id}`, sub: `Downloaded ${recall.when(f.time)}` }));
+  const fileFirst = fileRows.length && /\bdownload(s|ed)?\b/i.test(words);
+  if (fileFirst) out.push(...fileRows);
   for (const a of found.filter((x) => x.strong)) out.push(act(a));
+  if (!fileFirst) out.push(...fileRows);
   for (const r of tabRows) out.push(tabItem(r, 'tab'));
 
   // Ask Yard: questions, longer phrases, or "/ask ...".
@@ -2251,11 +2452,18 @@ function localSuggestions(text) {
   }
   if (askRow && !pre) out.push(askRow);
   for (const a of found.filter((x) => !x.strong)) out.push(act(a));
-  if (!pre || pre.kind === 'history' || pre.kind === 'bookmarks') {
+  if (recallRows.length && pre && pre.kind === 'history') {
+    out.push(...recallRows);
+  } else if (!pre || pre.kind === 'history' || pre.kind === 'bookmarks') {
     const keep = pre && pre.kind === 'bookmarks' ? pages.filter((p) => p.type === 'bookmark') : pages;
     for (const p of keep.slice(0, pre ? 8 : 3)) out.push({ ...p, group: 'page' });
   }
-  return { items: out.slice(0, 10), inline, noRemote: !!pre };
+  const shown = pre ? pre.kind : filter;
+  if (filter === 'web' && !pre) {
+    const web = out.filter((x) => x.group === 'search' || (x.group === 'top' && x.type === 'url'));
+    return { items: web, inline: '', noRemote: false, filter: 'web' };
+  }
+  return { items: out.slice(0, 10), inline, noRemote: !!pre, filter: shown };
 }
 
 // The search engine's suggestions. Sends what was typed to that engine,
@@ -2786,9 +2994,38 @@ function setupIpc() {
   handle('tab:reopen', () => reopenClosedTab());
   handle('tab:private', () => { createTab(NEWTAB_URL, true, { private: true }); });
   handle('print', () => printPage());
-  handle('suggest:local', (text) => localSuggestions(text));
+  handle('suggest:local', (text, filter) => localSuggestions(text, filter));
   handle('suggest:remote', (text) => remoteSuggestions(text));
-  handle('search:action', (action) => runAction(action));
+  handle('search:action', async (action) => {
+    if (typeof action === 'string' && action.startsWith('recall-ai:')) {
+      const q = action.slice(10).trim().slice(0, 300);
+      const found = q ? await recallWithAi(q) : null;
+      const bareUrl = (u) => String(u).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
+      win.webContents.send('suggest:recall-ai', {
+        query: q,
+        failed: found === null,
+        items: (found || []).map((r) => ({ type: 'history', group: 'recall', title: r.title, url: r.url, value: r.url, fill: bareUrl(r.url), sub: `${recall.when(r.time)} · found by Yard` })),
+      });
+      return;
+    }
+    runAction(action);
+  });
+  handle('search:peek', (url) => peekPage(typeof url === 'string' ? url.slice(0, 2000) : ''));
+  handle('search:peek-summary', () => peekSummary(peekUrl));
+  handle('search:peek-open', (newTab) => {
+    const url = peekUrl;
+    if (!url) return;
+    peekUrl = '';
+    closeSearch(false);
+    const open = tabs.find((t) => !t.private && tabUrl(t) === url);
+    if (open && !newTab) activateTab(open.id);
+    else if (newTab) createTab(url, true);
+    else { const t = activeTab(); if (t && isLive(t)) { t.view.webContents.loadURL(url).catch(() => {}); t.view.webContents.focus(); } }
+  });
+  handle('search:explore', (q) => {
+    if (typeof q !== 'string' || !q.trim() || !searchOpen) return;
+    openSearch(q.trim().slice(0, 300), undefined, { ask: true });
+  });
   handle('search:follow-up', (question, answer, followUp) => {
     if (!searchOpen || searchMode !== 'results' || !aiReady()) return;
     if (typeof followUp !== 'string' || !followUp.trim()) return;
@@ -2799,6 +3036,7 @@ function setupIpc() {
   });
   handle('suggest:show', (payload) => showSuggestions(payload));
   handle('suggest:hide', () => hideSuggestions());
+  handle('search:filter', (id) => { if (FILTERS.includes(id)) win.webContents.send('suggest:filter', id); });
   handle('suggest:pick', (index) => {
     if (Number.isInteger(index)) win.webContents.send('suggest:picked', index);
     hideSuggestions();
@@ -3008,21 +3246,12 @@ function setupIpc() {
   handle('history:clear', () => {
     history.data = [];
     history.save();
+    if (recallStore) { recallStore.data = {}; recallStore.save(); }
     return true;
   });
 
   handle('downloads:get', () => downloads.data);
-  handle('download:open', (id) => {
-    const d = findDownload(id);
-    if (!d || d.state !== 'completed' || !fs.existsSync(d.path)) return false;
-    // Programs and scripts are never launched from the browser, only shown in their folder.
-    if (RISKY_EXTENSIONS.has(path.extname(d.path).toLowerCase())) {
-      shell.showItemInFolder(d.path);
-      return false;
-    }
-    shell.openPath(d.path);
-    return true;
-  });
+  handle('download:open', (id) => openDownload(id));
   handle('download:show', (id) => {
     const d = findDownload(id);
     if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path);
@@ -3349,6 +3578,7 @@ app.whenReady().then(async () => {
   bookmarks = new Store(path.join(dir, 'bookmarks.json'), []);
   bookmarks.data = bmk.normalize(bookmarks.data);
   history = new Store(path.join(dir, 'history.json'), []);
+  recallStore = new Store(path.join(dir, 'recall.json'), {});
   downloads = new Store(path.join(dir, 'downloads.json'), []);
   settingsStore = new Store(path.join(dir, 'settings.json'), {});
   aiStore = new Store(path.join(dir, 'ai.json'), { ...AI_DEFAULTS });

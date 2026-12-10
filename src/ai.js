@@ -273,21 +273,23 @@ async function streamSearchAnswer({
   }
 }
 
-function answerPrompt(aboutBusiness) {
+function answerPrompt(aboutBusiness, country) {
   return [
-    systemPrompt(aboutBusiness),
+    systemPrompt(aboutBusiness, country),
     'You are answering a search typed into Yard\'s search box. Search the web when the answer could be current or local.',
     'Answer directly. Do not say that you will search or what you searched. Start with the answer itself.',
     'Keep it short: 2 to 4 sentences, then at most 4 short bullet points if they truly help. Use plain text with "- " for bullets and **bold** sparingly. No headings, no tables.',
     'If the sources disagree or are unclear, say so in one sentence.',
+    'Finally, on a new last line, write "RELATED:" followed by 2 or 3 short questions the person might ask next, separated by " | ". Nothing after that line.',
   ].join('\n');
 }
 
-function systemPrompt(aboutBusiness) {
+function systemPrompt(aboutBusiness, country) {
+  const place = country && country.name ? country : { name: 'Trinidad and Tobago', currency: 'TTD' };
   const lines = [
     'You are the assistant built into Yard Browser, a web browser for Caribbean small businesses.',
     'Be clear, friendly and brief. Use plain words. Use short paragraphs or lists when they help.',
-    'When money, dates or places matter, assume Trinidad and Tobago unless told otherwise (TTD for prices).',
+    `When money, dates or places matter, assume ${place.name} unless told otherwise${place.currency ? ` (${place.currency} for prices)` : ''}.`,
     'If you are not sure something is current or correct, say so instead of guessing.',
     'When asked for social media posts or customer replies, write them ready to paste.',
   ];

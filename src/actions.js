@@ -95,7 +95,7 @@ function match(text, ctx = {}) {
 
 // "/ask why is the sky blue" -> { kind: 'ask', text }; "/tabs face" -> tabs
 function prefix(text) {
-  const m = String(text || '').trim().match(/^\/(ask|tabs|history|bookmarks)\b\s*(.*)$/i);
+  const m = String(text || '').trim().match(/^\/(ask|tabs|history|bookmarks|downloads)\b\s*(.*)$/i);
   return m ? { kind: m[1].toLowerCase(), text: m[2].trim() } : null;
 }
 

@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https:">
   <title>Yard Search</title>
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="search.css">
@@ -36,6 +36,7 @@
           <span class="ans-fine">AI can make mistakes. Check the sources.</span>
           <button id="ans-more" class="link" hidden>Show more</button>
         </div>
+        <div id="explore" hidden><div class="explore-h">Explore further</div><div id="explore-list"></div></div>
         <form id="follow" hidden><span class="mini-orb" aria-hidden="true"><i></i><i></i></span><input id="follow-q" placeholder="Ask a follow-up question…" spellcheck="false" autocomplete="off" maxlength="500" aria-label="Ask a follow-up question"><button type="submit" aria-label="Ask">↑</button></form>
       </div>
       <button id="ans-ask" class="ask" hidden>✦ Get an AI answer with sources</button>
@@ -44,11 +45,26 @@
     <div id="body">
       <div id="loading"><div class="glow"></div><div class="watermark">Y</div><p id="status">Searching…</p></div>
       <div id="typing">
+        <div id="filters" role="tablist" aria-label="Show only">
+          <button data-f="all" role="tab">All</button><button data-f="web" role="tab">Web</button><button data-f="ask" role="tab">Ask Yard</button><button data-f="tabs" role="tab">Tabs</button><button data-f="history" role="tab">History</button><button data-f="bookmarks" role="tab">Bookmarks</button>
+        </div>
         <button id="card" hidden><span class="card-icon" id="card-icon"></span><span class="card-txt"><b id="card-title"></b><span id="card-sub"></span><small id="card-note"></small></span></button>
-        <ul id="sugs" role="listbox" aria-label="Suggestions"></ul>
+        <div id="lists">
+          <div id="sugbox"><ul id="sugs" role="listbox" aria-label="Suggestions"></ul>
+          <p id="nothing" hidden></p></div>
+          <aside id="peek" hidden aria-live="polite">
+            <div id="peek-img"></div>
+            <div id="peek-site"></div>
+            <h3 id="peek-title"></h3>
+            <p id="peek-desc"></p>
+            <div id="peek-sum" hidden><span class="mini-orb" aria-hidden="true"><i></i><i></i></span><p id="peek-sum-text"></p></div>
+            <div id="peek-buttons"><button id="peek-open" class="primary">Open</button><button id="peek-new">New tab</button><button id="peek-ai" hidden>Summarise</button></div>
+            <small>Tab or Esc closes the preview</small>
+          </aside>
+        </div>
       </div>
     </div>
-    <footer><span class="when-results">Results from <b id="engine">your search engine</b> · Pick one to open it full-size · Ctrl+click opens a new tab · Esc closes</span><span class="when-typing">↑ ↓ to choose · Enter opens · Shift+Enter asks Yard · Alt+Enter opens a new tab · Esc closes<b id="engine2" hidden></b></span></footer>
+    <footer><span class="when-results">Results from <b id="engine">your search engine</b> · Pick one to open it full-size · Ctrl+click opens a new tab · Esc closes</span><span class="when-typing"><span class="local-note"><i></i>Your history and tabs stay on this computer</span><span class="keys">↑ ↓ choose · Enter opens · Tab previews · Shift+Enter asks Yard · Alt+Enter new tab</span><b id="engine2" hidden></b></span></footer>
   </section>
   <script src="theme.js"></script>
   <script src="search.js"></script>
