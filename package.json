@@ -1,7 +1,7 @@
 {
   "name": "yard-browser",
   "productName": "Yard Browser",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "description": "Yard Browser: a fast, secure browser for Caribbean small businesses.",
   "main": "src/main.js",
   "author": "Stetson Pollard",
@@ -63,6 +63,41 @@
     },
     "dmg": {
       "artifactName": "Yard-Browser-Mac-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Network",
+      "executableName": "yard-browser",
+      "maintainer": "Yard Browser",
+      "synopsis": "A web browser for Caribbean business",
+      "description": "Yard is a free web browser for business owners: your booking, WhatsApp and Instagram one click away, saved passwords, ad blocking and an AI assistant that uses your own account.",
+      "icon": "build/icon.png",
+      "mimeTypes": [
+        "x-scheme-handler/http",
+        "x-scheme-handler/https",
+        "text/html"
+      ],
+      "syncDesktopName": true
+    },
+    "appImage": {
+      "artifactName": "Yard-Browser-Linux.${ext}"
+    },
+    "deb": {
+      "artifactName": "Yard-Browser-Linux.${ext}"
     }
-  }
+  },
+  "desktopName": "yard-browser.desktop"
 }
