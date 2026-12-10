@@ -76,6 +76,7 @@ if (location.protocol === 'file:') {
     print: () => call('print'),
     getNews: () => call('news:get'),
     getNewsPictures: () => call('news:pictures'),
+    getSavedNews: () => call('news:saved'),
     getWorkMode: () => call('work:get'),
     startWorkMode: (pin, sites) => call('work:start', pin, sites),
     stopWorkMode: (pin) => call('work:stop', pin),

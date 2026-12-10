@@ -138,3 +138,4 @@ main { flex: 1; display: flex; flex-direction: column; align-items: center; just
 .news li.lead .txt b { font: 600 17px/1.3 var(--font-display); color: #F6F3EB; -webkit-line-clamp: 3; }
 .news li.lead + li a { border-top: 1px solid rgba(246, 243, 235, 0.06); }
 @media (prefers-reduced-motion: reduce) { .news li .pic img { transition: none; transform: none; } .news li .pic.loading::after { animation: none; } }
+.news li .pic.instant img { transition: none; }

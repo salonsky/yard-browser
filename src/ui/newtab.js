@@ -97,29 +97,28 @@ const ago = (t) => {
   const h = Math.round(m / 60);
   return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 };
-let newsShown = false;
-async function loadNews(on) {
-  if (!on) { $('news').hidden = true; return; }
-  if (newsShown) return;
-  const r = await window.yard.getNews().catch(() => null);
-  const items = (r && r.items) || [];
-  if (!items.length) return;
-  newsShown = true;
+// Local news: the last saved headlines show at once, then fresh ones
+// replace them, and they keep refreshing while the page stays open.
+let newsOn = false;
+let newsKey = '';
+let newsTimer = null;
+function drawNews(items, pics) {
   const list = $('news-list');
   list.textContent = '';
-  const thumbs = new Map();
+  const waiting = new Map();
   items.forEach((it, i) => {
     const li = document.createElement('li');
     if (i === 0) li.className = 'lead';
     const a = document.createElement('a');
     a.href = it.link;
-    // The picture fills in when it arrives; until then a soft placeholder.
     const pic = document.createElement('span');
-    pic.className = 'pic loading';
+    pic.className = 'pic';
     const initials = document.createElement('i');
     initials.textContent = String(it.source || '').split(/\s+/).map((w) => w[0]).join('').slice(0, 3);
     pic.appendChild(initials);
-    thumbs.set(it.link, pic);
+    const known = pics && pics[it.link];
+    if (known && /^data:image\//.test(known)) showPic(pic, known, true);
+    else { pic.classList.add('loading'); waiting.set(it.link, pic); }
     const text = document.createElement('span');
     text.className = 'txt';
     const b = document.createElement('b');
@@ -133,17 +132,49 @@ async function loadNews(on) {
   });
   $('news-src').textContent = 'Headlines link to the news sites';
   $('news').hidden = false;
+  return waiting;
+}
+function showPic(el, src, instant) {
+  el.classList.remove('loading', 'none');
+  const img = new Image();
+  img.alt = '';
+  if (instant) el.classList.add('ready', 'instant');
+  else img.onload = () => el.classList.add('ready');
+  img.src = src;
+  el.appendChild(img);
+}
+async function fillPictures(waiting) {
+  if (!waiting.size) return;
   const pics = await window.yard.getNewsPictures().catch(() => ({}));
-  for (const [link, el] of thumbs) {
-    el.classList.remove('loading');
+  for (const [link, el] of waiting) {
     const src = pics && pics[link];
-    if (!src || !/^data:image\//.test(src)) { el.classList.add('none'); continue; }
-    const img = new Image();
-    img.alt = '';
-    img.onload = () => el.classList.add('ready');
-    img.src = src;
-    el.appendChild(img);
+    if (src && /^data:image\//.test(src)) showPic(el, src, false);
+    else { el.classList.remove('loading'); el.classList.add('none'); }
   }
+}
+async function freshNews() {
+  const r = await window.yard.getNews().catch(() => null);
+  const items = (r && r.items) || [];
+  if (!newsOn || !items.length) return;
+  const key = items.map((x) => x.link).join('|');
+  if (key === newsKey) return;
+  newsKey = key;
+  const saved = await window.yard.getSavedNews().catch(() => null);
+  fillPictures(drawNews(items, (saved && saved.pics) || {}));
+}
+async function loadNews(on) {
+  newsOn = !!on;
+  if (!on) { $('news').hidden = true; clearInterval(newsTimer); newsTimer = null; newsKey = ''; return; }
+  if (newsTimer) return;
+  // 1. what was saved last time, straight away
+  const saved = await window.yard.getSavedNews().catch(() => null);
+  if (saved && saved.items && saved.items.length) {
+    newsKey = saved.items.map((x) => x.link).join('|');
+    fillPictures(drawNews(saved.items, saved.pics || {}));
+  }
+  // 2. fresh headlines, and again every 15 minutes while this page is open
+  freshNews();
+  newsTimer = setInterval(freshNews, 15 * 60 * 1000);
 }
 
 window.yard.getSettings().then(apply);

@@ -2,7 +2,7 @@
 
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, Menu, clipboard, nativeTheme, shell,
-  safeStorage, dialog, desktopCapturer, net, nativeImage,
+  safeStorage, dialog, desktopCapturer, net, nativeImage, screen,
 } = require('electron');
 const os = require('os');
 const fs = require('fs');
@@ -1086,6 +1086,24 @@ function suggestedWorkSites() {
 // ------------------------------------------------------------ local news
 
 let newsCache = { at: 0, items: [], country: '' };
+// The last headlines and pictures, kept on disk so the start page shows
+// them the moment Yard opens, before fresh ones arrive.
+let newsStore = null;
+function savedNews() {
+  if (!getSettings().localNews || !newsStore) return { items: [] };
+  const d = newsStore.data || {};
+  if (d.country !== getSettings().country || !Array.isArray(d.items)) return { items: [] };
+  const pics = {};
+  for (const it of d.items) { const p = newsPics.get(it.link); if (p) pics[it.link] = p; }
+  return { items: d.items, at: d.at || 0, pics };
+}
+function saveNews() {
+  if (!newsStore || !newsCache.items.length) return;
+  const pics = {};
+  for (const it of newsCache.items) { const p = newsPics.get(it.link); if (p) pics[it.link] = p; }
+  newsStore.data = { at: newsCache.at, country: newsCache.country, items: newsCache.items, pics };
+  newsStore.save();
+}
 let newsLoading = null;
 async function fetchFeed(src) {
   const ctrl = new AbortController();
@@ -1101,11 +1119,11 @@ async function localNews() {
   if (!getSettings().localNews) return { items: [], off: true };
   const p = here();
   if (!p.news.length) return { items: [], none: true, country: p.name };
-  if (newsCache.country === p.code && Date.now() - newsCache.at < 30 * 60 * 1000 && newsCache.items.length) return newsCache;
+  if (newsCache.country === p.code && Date.now() - newsCache.at < 15 * 60 * 1000 && newsCache.items.length) return newsCache;
   if (!newsLoading) {
     newsLoading = Promise.all(p.news.map(fetchFeed)).then((lists) => {
       const items = news.merge(lists);
-      if (items.length) newsCache = { at: Date.now(), items, country: p.code };
+      if (items.length) { newsCache = { at: Date.now(), items, country: p.code }; saveNews(); }
       return items.length ? newsCache : { items: [], at: Date.now() };
     }).finally(() => { newsLoading = null; });
   }
@@ -1169,6 +1187,7 @@ async function newsPictures() {
   const items = (newsCache.items || []).slice(0, 6);
   const out = {};
   await Promise.all(items.map(async (it) => { out[it.link] = await newsPicture(it); }));
+  saveNews();
   return out;
 }
 
@@ -3045,6 +3064,7 @@ function setupIpc() {
   handle('translate:original', () => { showOriginal(); });
   handle('news:get', () => localNews());
   handle('news:pictures', () => newsPictures());
+  handle('news:saved', () => savedNews());
   handle('work:get', () => ({ on: workOn(), sites: workStore.data.sites.slice(), suggested: suggestedWorkSites() }));
   handle('work:start', (pin, sites) => {
     if (workOn()) return { ok: false, error: 'Work mode is already on.' };
@@ -3571,11 +3591,40 @@ function initUpdates() {
 
 // ------------------------------------------------------------------ app
 
+// ---- The window opens the way it was last left: same size and place, or
+// maximized. The first time, it opens maximized.
+let windowStore = null;
+function savedBounds() {
+  const s = windowStore && windowStore.data;
+  if (!s || !s.bounds) return null;
+  const b = s.bounds;
+  if (![b.x, b.y, b.width, b.height].every(Number.isFinite) || b.width < 720 || b.height < 480) return null;
+  // Only if it is still on a screen (a second monitor may be gone).
+  const area = screen.getDisplayMatching(b).workArea;
+  const overlapX = Math.min(b.x + b.width, area.x + area.width) - Math.max(b.x, area.x);
+  const overlapY = Math.min(b.y + b.height, area.y + area.height) - Math.max(b.y, area.y);
+  if (overlapX < 200 || overlapY < 120) return null;
+  return { x: b.x, y: b.y, width: Math.min(b.width, area.width), height: Math.min(b.height, area.height) };
+}
+let windowSaveTimer = null;
+function rememberWindow() {
+  if (!win || win.isDestroyed() || !windowStore) return;
+  clearTimeout(windowSaveTimer);
+  windowSaveTimer = setTimeout(() => {
+    if (!win || win.isDestroyed()) return;
+    const maximized = win.isMaximized() || win.isFullScreen();
+    windowStore.data = { maximized, bounds: maximized || win.isMinimized() ? (windowStore.data.bounds || null) : win.getBounds() };
+    windowStore.save();
+  }, 400);
+}
+
 function createWindow() {
   const dark = nativeTheme.shouldUseDarkColors;
+  const place = savedBounds();
+  const firstTime = !windowStore || !windowStore.data || windowStore.data.maximized === undefined;
   win = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    ...(place || { width: 1280, height: 820 }),
+    show: false,
     minWidth: 720,
     minHeight: 480,
     title: 'Yard Browser',
@@ -3600,10 +3649,14 @@ function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  if (firstTime || windowStore.data.maximized) win.maximize();
+  win.show();
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   // Clicking Yard's toolbar closes the address popup.
   win.webContents.on('focus', () => hideFill(true));
   win.webContents.on('did-finish-load', () => { lastStage = ''; layout(); });
+  // Fetch fresh headlines and pictures in the background as Yard opens.
+  setTimeout(() => { localNews().then((r) => (r && r.items && r.items.length ? newsPictures() : null)).catch(() => {}); }, 1500);
   win.webContents.once('did-finish-load', async () => {
     try {
       const d = await win.webContents.executeJavaScript(
@@ -3620,11 +3673,19 @@ function createWindow() {
     } catch (_) { /* no client hints then */ }
   });
   win.on('resize', layout);
+  for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, rememberWindow);
   win.on('enter-full-screen', layout);
   win.on('leave-full-screen', layout);
   win.on('page-title-updated', (e) => e.preventDefault());
   // Save the open tabs before the window takes them down.
-  win.on('close', () => { clearTimeout(sessionTimer); saveSession(); sessionLocked = true; });
+  win.on('close', () => {
+    clearTimeout(sessionTimer); saveSession(); sessionLocked = true;
+    if (windowStore) {
+      const maximized = win.isMaximized() || win.isFullScreen();
+      windowStore.data = { maximized, bounds: maximized || win.isMinimized() ? (windowStore.data.bounds || null) : win.getBounds() };
+      windowStore.save();
+    }
+  });
   win.on('closed', () => {
     for (const tab of tabs.splice(0)) {
       if (isLive(tab)) tab.view.webContents.close();
@@ -3684,6 +3745,9 @@ app.whenReady().then(async () => {
   addressStore = new Store(path.join(dir, 'addresses.json'), []);
   favStore = new Store(path.join(dir, 'favicons.json'), {});
   workStore = new Store(path.join(dir, 'workmode.json'), { on: false, salt: '', hash: '', sites: [] });
+  windowStore = new Store(path.join(dir, 'window.json'), {});
+  newsStore = new Store(path.join(dir, 'news.json'), {});
+  for (const [link, pic] of Object.entries((newsStore.data && newsStore.data.pics) || {})) if (typeof pic === 'string') newsPics.set(link, pic);
   setupCountry();
   // People who already brought their bookmarks over don't need the offer.
   if (bookmarks.data.length && !settingsStore.data.importOffered) {
