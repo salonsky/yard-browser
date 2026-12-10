@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // Version name follows the desktop app's package.json; the code counts up
@@ -13,7 +12,7 @@ val buildNumber: Int = (project.findProperty("buildNumber") as String?)?.toIntOr
 
 android {
     namespace = "com.yardbrowser.android"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.yardbrowser.android"
@@ -75,10 +74,6 @@ android {
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
     }
-}
-
-kotlin {
-    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
 dependencies {
