@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian">#090C12</color>
+    <color name="navy">#141B29</color>
+    <color name="titanium">#2B3442</color>
+    <color name="gold">#DCC18D</color>
+    <color name="ivory">#F5F4F0</color>
+    <color name="platinum">#B5BFCE</color>
+    <color name="icon_bg">#141A28</color>
+</resources>

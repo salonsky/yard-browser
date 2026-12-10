@@ -1,0 +1,159 @@
+name: Build Android app
+
+# Builds Yard for Android with the newest Firefox engine (GeckoView), checks
+# that it starts on an emulator, and puts the test APKs on the
+# "android-test" release so phones can download them.
+# When the Play signing secrets are set (YARD_KEYSTORE_BASE64,
+# YARD_KEYSTORE_PASSWORD, YARD_KEY_ALIAS, YARD_KEY_PASSWORD), it also makes
+# the signed app bundle (.aab) to upload to Google Play.
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml', 'tools/android-data.js', 'src/countries.js', 'src/cities.js', 'src/address.js', 'package.json']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      gecko: ${{ steps.gecko.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Country and search lists from the desktop app
+        run: node tools/android-data.js
+
+      - name: Newest Firefox engine
+        id: gecko
+        run: |
+          V=$(curl -fsSL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml | sed -n 's:.*<release>\(.*\)</release>.*:\1:p' | head -1)
+          if [ -z "$V" ]; then echo "Couldn't find the GeckoView version"; exit 1; fi
+          echo "GeckoView $V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Play signing key
+        env:
+          KS: ${{ secrets.YARD_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            echo "YARD_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+            echo "Signing key found: the app bundle will be signed for Play."
+          else
+            echo "No signing key yet: making test builds only."
+          fi
+
+      - name: Build
+        working-directory: android
+        env:
+          YARD_KEYSTORE_PASSWORD: ${{ secrets.YARD_KEYSTORE_PASSWORD }}
+          YARD_KEY_ALIAS: ${{ secrets.YARD_KEY_ALIAS }}
+          YARD_KEY_PASSWORD: ${{ secrets.YARD_KEY_PASSWORD }}
+        run: |
+          TASKS="assembleDebug"
+          if [ -n "$YARD_KEYSTORE_FILE" ]; then TASKS="$TASKS bundleRelease"; fi
+          ./gradlew --no-daemon --stacktrace $TASKS -PgeckoVersion=${{ steps.gecko.outputs.version }} -PbuildNumber=$((1000 + ${{ github.run_number }}))
+
+      - name: Name the files
+        run: |
+          mkdir -p out
+          V=$(node -p "require('./package.json').version")
+          cp android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "out/Yard-Android-test-arm64.apk"
+          cp android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk "out/Yard-Android-test-arm32.apk"
+          cp android/app/build/outputs/apk/debug/app-x86_64-debug.apk "out/Yard-Android-test-x86_64.apk"
+          if [ -f android/app/build/outputs/bundle/release/app-release.aab ]; then
+            cp android/app/build/outputs/bundle/release/app-release.aab "out/Yard-Android-$V.aab"
+          fi
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yard-android
+          path: out/
+          retention-days: 30
+
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: yard-android
+          path: out
+
+      - name: Allow the emulator to use hardware speed-up
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start Yard on an Android phone emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            mkdir -p shots
+            adb install -r out/Yard-Android-test-x86_64.apk
+            adb shell am start -W -n com.yardbrowser.android.test/com.yardbrowser.android.MainActivity
+            sleep 30
+            adb exec-out screencap -p > shots/1-start-page.png
+            adb shell am start -W -a android.intent.action.VIEW -d https://example.com/ com.yardbrowser.android.test
+            sleep 25
+            adb exec-out screencap -p > shots/2-website.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 4
+            adb exec-out screencap -p > shots/3-after-back.png
+            adb shell am start -W -n com.yardbrowser.android.test/com.yardbrowser.android.MainActivity
+            sleep 4
+            adb logcat -d > shots/logcat.txt
+            adb shell pidof com.yardbrowser.android.test > shots/pid.txt || echo "Yard is not running (it may have crashed)" > shots/pid.txt
+            cat shots/pid.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-screenshots
+          path: shots/
+          retention-days: 14
+
+  publish:
+    needs: [build, emulator]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: yard-android
+          path: out
+      - name: Put the test APKs on the android-test release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view android-test >/dev/null 2>&1; then
+            gh release create android-test --prerelease --target "$GITHUB_SHA" --title "Yard for Android (test build)" \
+              --notes "Test builds of Yard for Android. Most phones (including Samsung Galaxy S22): download Yard-Android-test-arm64.apk. Older phones: arm32. Built with the Firefox engine ${{ needs.build.outputs.gecko }}."
+          fi
+          gh release upload android-test out/Yard-Android-test-*.apk --clobber
+          gh release edit android-test --notes "Test builds of Yard for Android, updated $(date -u +'%d %b %Y'). Most phones (including Samsung Galaxy S22): download Yard-Android-test-arm64.apk. Older phones: arm32. Firefox engine ${{ needs.build.outputs.gecko }}."

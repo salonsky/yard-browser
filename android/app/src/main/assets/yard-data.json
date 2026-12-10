@@ -1,0 +1,433 @@
+{
+ "note": "Made by tools/android-data.js from src/countries.js, src/cities.js and src/address.js. Do not edit by hand.",
+ "zones": {
+  "America/Port_of_Spain": "TT",
+  "America/Jamaica": "JM",
+  "America/Barbados": "BB",
+  "America/Guyana": "GY",
+  "America/St_Lucia": "LC",
+  "America/Nassau": "BS",
+  "America/Santo_Domingo": "DO",
+  "America/Puerto_Rico": "PR"
+ },
+ "countries": [
+  {
+   "code": "TT",
+   "name": "Trinidad and Tobago",
+   "short": "Trinidad & Tobago",
+   "currency": "TTD",
+   "city": "port-of-spain",
+   "wipay": true,
+   "banks": [
+    {
+     "id": "republic",
+     "name": "Republic Bank",
+     "url": "https://republiconline.republictt.com/"
+    },
+    {
+     "id": "firstcitizens",
+     "name": "First Citizens",
+     "url": "https://www.firstcitizensgroup.com/tt/"
+    },
+    {
+     "id": "scotiabank",
+     "name": "Scotiabank",
+     "url": "https://tt.scotiabank.com/"
+    },
+    {
+     "id": "rbc",
+     "name": "RBC Royal Bank",
+     "url": "https://www.rbcroyalbank.com/caribbean/digital-hub/"
+    }
+   ],
+   "news": [
+    {
+     "name": "CNC3",
+     "url": "https://www.cnc3.co.tt/feed/"
+    },
+    {
+     "name": "TTT News",
+     "url": "https://ttt.live/feed/"
+    },
+    {
+     "name": "Trinidad Express",
+     "url": "https://trinidadexpress.com/search/?f=rss&t=article&l=20&s=start_time&sd=desc"
+    }
+   ],
+   "places": "\\b(trinidad|tobago|t&t|trini|port of spain|arima|chaguanas|san fernando|scarborough|couva|sangre grande|point fortin|diego martin|tunapuna|curepe|st\\.? augustine|maraval|westmoorings|princes town|penal|siparia|marabella|claxton bay|carenage|laventille|morvant|barataria|el socorro|piarco|valencia|mayaro|toco|cedros|crown point|plymouth)\\b",
+   "nameRe": "\\b(trinidad|tobago|t&t)\\b"
+  },
+  {
+   "code": "JM",
+   "name": "Jamaica",
+   "short": "Jamaica",
+   "currency": "JMD",
+   "city": "kingston",
+   "wipay": true,
+   "banks": [
+    {
+     "id": "ncb",
+     "name": "NCB",
+     "url": "https://www.jncb.com/"
+    },
+    {
+     "id": "jnbank",
+     "name": "JN Bank",
+     "url": "https://www.jnbank.com/jn-live-online-banking/online-banking/"
+    }
+   ],
+   "news": [
+    {
+     "name": "Jamaica Observer",
+     "url": "https://www.jamaicaobserver.com/app/latest/"
+    }
+   ],
+   "places": "\\b(jamaica|kingston|montego bay|mobay|spanish town|portmore|ocho rios|mandeville|may pen|negril|half way tree|st\\.? ann|st\\.? catherine|st\\.? andrew|savanna-la-mar|port antonio|morant bay)\\b",
+   "nameRe": "\\bjamaica\\b"
+  },
+  {
+   "code": "BB",
+   "name": "Barbados",
+   "short": "Barbados",
+   "currency": "BBD",
+   "city": "bridgetown",
+   "wipay": true,
+   "banks": [
+    {
+     "id": "republic-bb",
+     "name": "Republic Bank",
+     "url": "https://www.republicbarbados.com/"
+    },
+    {
+     "id": "cibc-bb",
+     "name": "CIBC Caribbean",
+     "url": "https://www.cibccaribbean.com/"
+    },
+    {
+     "id": "scotiabank-bb",
+     "name": "Scotiabank",
+     "url": "https://bb.scotiabank.com/personal.html"
+    },
+    {
+     "id": "rbc-bb",
+     "name": "RBC Royal Bank",
+     "url": "https://www.rbcroyalbank.com/caribbean/bb"
+    },
+    {
+     "id": "firstcitizens-bb",
+     "name": "First Citizens",
+     "url": "https://www.firstcitizensgroup.com/bb/"
+    },
+    {
+     "id": "sagicor-bb",
+     "name": "Sagicor Bank",
+     "url": "https://sagicor.bank/"
+    }
+   ],
+   "news": [
+    {
+     "name": "Nation News",
+     "url": "https://nationnews.com/feed/"
+    },
+    {
+     "name": "CBC",
+     "url": "https://www.cbc.bb/feed/"
+    },
+    {
+     "name": "Barbados Today",
+     "url": "https://barbadostoday.bb/feed/"
+    }
+   ],
+   "places": "\\b(barbados|bajan|bridgetown|speightstown|oistins|holetown|warrens|christ church|st\\.? michael|st\\.? james|st\\.? philip|bathsheba|wildey)\\b",
+   "nameRe": "\\bbarbados\\b"
+  },
+  {
+   "code": "GY",
+   "name": "Guyana",
+   "short": "Guyana",
+   "currency": "GYD",
+   "city": "georgetown",
+   "wipay": true,
+   "banks": [
+    {
+     "id": "republic-gy",
+     "name": "Republic Bank",
+     "url": "https://www.republicguyana.com/"
+    },
+    {
+     "id": "gbti",
+     "name": "GBTI",
+     "url": "https://www.gbtibank.com/"
+    },
+    {
+     "id": "demerara",
+     "name": "Demerara Bank",
+     "url": "https://www.demerarabank.com/"
+    }
+   ],
+   "news": [
+    {
+     "name": "Stabroek News",
+     "url": "https://www.stabroeknews.com/feed/"
+    },
+    {
+     "name": "Kaieteur News",
+     "url": "https://www.kaieteurnewsonline.com/feed/"
+    }
+   ],
+   "places": "\\b(guyana|georgetown|linden|new amsterdam|berbice|essequibo|demerara|diamond|providence|bartica|lethem|anna regina|rose hall|corriverton|parika)\\b",
+   "nameRe": "\\bguyana\\b"
+  },
+  {
+   "code": "LC",
+   "name": "Saint Lucia",
+   "short": "Saint Lucia",
+   "currency": "XCD",
+   "city": "castries",
+   "wipay": true,
+   "banks": [
+    {
+     "id": "bosl",
+     "name": "Bank of Saint Lucia",
+     "url": "https://www.bankofsaintlucia.com/services/online-banking"
+    }
+   ],
+   "news": [
+    {
+     "name": "St. Lucia Times",
+     "url": "https://stluciatimes.com/feed/"
+    },
+    {
+     "name": "The Voice",
+     "url": "https://thevoiceslu.com/feed/"
+    }
+   ],
+   "places": "\\b(st\\.? lucia|saint lucia|castries|gros islet|vieux fort|soufri[eè]re|rodney bay|micoud|dennery|anse la raye|laborie|choiseul|babonneau)\\b",
+   "nameRe": "\\b(saint|st\\.?) lucia\\b"
+  },
+  {
+   "code": "BS",
+   "name": "The Bahamas",
+   "short": "Bahamas",
+   "currency": "BSD",
+   "city": "nassau",
+   "wipay": false,
+   "banks": [],
+   "news": [],
+   "places": "\\b(bahamas|nassau|freeport|grand bahama|exuma|eleuthera|abaco|andros)\\b",
+   "nameRe": "\\bbahamas\\b"
+  },
+  {
+   "code": "DO",
+   "name": "Dominican Republic",
+   "short": "Dominican Republic",
+   "currency": "DOP",
+   "city": "santo-domingo",
+   "wipay": false,
+   "banks": [],
+   "news": [],
+   "places": "\\b(dominican republic|rep[uú]blica dominicana|santo domingo|santiago|punta cana|la romana|puerto plata)\\b",
+   "nameRe": "\\bdominican republic\\b"
+  },
+  {
+   "code": "PR",
+   "name": "Puerto Rico",
+   "short": "Puerto Rico",
+   "currency": "USD",
+   "city": "san-juan",
+   "wipay": false,
+   "banks": [],
+   "news": [],
+   "places": "\\b(puerto rico|san juan|ponce|mayag[uü]ez|bayam[oó]n|carolina|caguas)\\b",
+   "nameRe": "\\bpuerto rico\\b"
+  },
+  {
+   "code": "US",
+   "name": "United States",
+   "short": "United States",
+   "currency": "USD",
+   "city": null,
+   "wipay": false,
+   "banks": [],
+   "news": [],
+   "places": "\\bunited states\\b",
+   "nameRe": "\\bunited states\\b"
+  },
+  {
+   "code": "CA",
+   "name": "Canada",
+   "short": "Canada",
+   "currency": "CAD",
+   "city": null,
+   "wipay": false,
+   "banks": [],
+   "news": [],
+   "places": "\\bcanada\\b",
+   "nameRe": "\\bcanada\\b"
+  },
+  {
+   "code": "GB",
+   "name": "United Kingdom",
+   "short": "United Kingdom",
+   "currency": "GBP",
+   "city": null,
+   "wipay": false,
+   "banks": [],
+   "news": [],
+   "places": "\\bunited kingdom\\b",
+   "nameRe": "\\bunited kingdom\\b"
+  }
+ ],
+ "cities": [
+  {
+   "id": "port-of-spain",
+   "country": "TT",
+   "name": "Port of Spain",
+   "lat": 10.66,
+   "lon": -61.51
+  },
+  {
+   "id": "arima",
+   "country": "TT",
+   "name": "Arima",
+   "lat": 10.63,
+   "lon": -61.28
+  },
+  {
+   "id": "san-fernando",
+   "country": "TT",
+   "name": "San Fernando",
+   "lat": 10.28,
+   "lon": -61.46
+  },
+  {
+   "id": "scarborough",
+   "country": "TT",
+   "name": "Scarborough",
+   "lat": 11.18,
+   "lon": -60.74
+  },
+  {
+   "id": "bridgetown",
+   "country": "BB",
+   "name": "Bridgetown",
+   "lat": 13.1,
+   "lon": -59.61
+  },
+  {
+   "id": "castries",
+   "country": "LC",
+   "name": "Castries",
+   "lat": 14.01,
+   "lon": -60.99
+  },
+  {
+   "id": "georgetown",
+   "country": "GY",
+   "name": "Georgetown",
+   "lat": 6.8,
+   "lon": -58.16
+  },
+  {
+   "id": "kingston",
+   "country": "JM",
+   "name": "Kingston",
+   "lat": 17.97,
+   "lon": -76.79
+  },
+  {
+   "id": "nassau",
+   "country": "BS",
+   "name": "Nassau",
+   "lat": 25.05,
+   "lon": -77.35
+  },
+  {
+   "id": "santo-domingo",
+   "country": "DO",
+   "name": "Santo Domingo",
+   "lat": 18.49,
+   "lon": -69.93
+  },
+  {
+   "id": "montego-bay",
+   "country": "JM",
+   "name": "Montego Bay",
+   "lat": 18.47,
+   "lon": -77.92
+  },
+  {
+   "id": "linden",
+   "country": "GY",
+   "name": "Linden",
+   "lat": 6,
+   "lon": -58.3
+  },
+  {
+   "id": "gros-islet",
+   "country": "LC",
+   "name": "Gros Islet",
+   "lat": 14.08,
+   "lon": -60.95
+  },
+  {
+   "id": "san-juan",
+   "country": "PR",
+   "name": "San Juan",
+   "lat": 18.47,
+   "lon": -66.11
+  }
+ ],
+ "engines": [
+  {
+   "id": "brave",
+   "name": "Brave Search",
+   "url": "https://search.brave.com/search",
+   "suggest": "https://search.brave.com/api/suggest?q=",
+   "ai": false
+  },
+  {
+   "id": "google",
+   "name": "Google",
+   "url": "https://www.google.com/search",
+   "suggest": "https://suggestqueries.google.com/complete/search?client=firefox&q=",
+   "ai": false
+  },
+  {
+   "id": "duckduckgo",
+   "name": "DuckDuckGo",
+   "url": "https://duckduckgo.com/",
+   "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
+   "ai": false
+  },
+  {
+   "id": "bing",
+   "name": "Bing",
+   "url": "https://www.bing.com/search",
+   "suggest": "https://www.bing.com/osjson.aspx?query=",
+   "ai": false
+  },
+  {
+   "id": "perplexity",
+   "name": "Perplexity",
+   "url": "https://www.perplexity.ai/search",
+   "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
+   "ai": true
+  },
+  {
+   "id": "chatgpt",
+   "name": "ChatGPT",
+   "url": "https://chatgpt.com/",
+   "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
+   "ai": true
+  },
+  {
+   "id": "claude",
+   "name": "Claude",
+   "url": "https://claude.ai/new",
+   "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
+   "ai": true
+  }
+ ],
+ "defaultEngine": "brave"
+}

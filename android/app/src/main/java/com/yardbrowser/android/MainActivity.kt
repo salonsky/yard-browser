@@ -1,0 +1,1106 @@
+package com.yardbrowser.android
+
+import android.app.AlertDialog
+import android.app.DownloadManager
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.MimeTypeMap
+import android.webkit.URLUtil
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.BasicSelectionActionDelegate
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSession.ContentDelegate
+import org.mozilla.geckoview.GeckoSession.HistoryDelegate
+import org.mozilla.geckoview.GeckoSession.NavigationDelegate
+import org.mozilla.geckoview.GeckoSession.PermissionDelegate
+import org.mozilla.geckoview.GeckoSession.ProgressDelegate
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebRequestError
+import org.mozilla.geckoview.WebResponse
+import java.net.URLEncoder
+
+class MainActivity : ComponentActivity() {
+    val app: YardApp get() = YardApp.app
+    lateinit var pal: Palette; private set
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var root: FrameLayout
+    private lateinit var main: LinearLayout
+    private lateinit var topBar: LinearLayout
+    private lateinit var capsule: LinearLayout
+    private lateinit var leadIcon: ImageView
+    private lateinit var address: EditText
+    private lateinit var trailBtn: ImageView
+    private lateinit var progress: View
+    private lateinit var content: FrameLayout
+    lateinit var gecko: GeckoView; private set
+    private lateinit var suggest: ScrollView
+    private lateinit var suggestList: LinearLayout
+    private lateinit var bottomBar: LinearLayout
+    private lateinit var backBtn: ImageView
+    private lateinit var fwdBtn: ImageView
+    private lateinit var tabsBtn: TextView
+    private lateinit var findBar: LinearLayout
+    private lateinit var findText: EditText
+    private lateinit var findCount: TextView
+    private lateinit var notice: LinearLayout
+    private var startPage: StartPage? = null
+    private var privateStart: StartPage? = null
+    private var panel: View? = null
+    private var fullScreen = false
+    private var suggestSeq = 0
+    private val prompts by lazy { Prompts(this) }
+
+    // ---- launching
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        app.start()
+        pal = Palette.of(this, app.prefs.theme)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        buildUi()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { goBackSomewhere() }
+        })
+        app.runtime // start the engine
+        // Tabs already open (the screen was rebuilt) get this screen's helpers.
+        app.tabs.forEach { attach(it) }
+        if (!app.restored) {
+            app.restored = true
+            restoreTabs()
+        }
+        if (app.tabs.isEmpty()) newTab(private = false, select = true)
+        else select(app.current ?: app.tabs.last())
+        if (savedInstanceState == null) handleIntent(intent)
+        if (!app.prefs.welcomed) handler.postDelayed({ welcome() }, 600)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        app.saveTabs()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (app.current?.home == true) currentStart()?.refresh()
+    }
+
+    override fun onDestroy() {
+        gecko.releaseSession()
+        super.onDestroy()
+    }
+
+    /** Links from other apps, searches and shared text. */
+    private fun handleIntent(i: Intent?) {
+        i ?: return
+        when (i.action) {
+            Intent.ACTION_VIEW -> i.dataString?.takeIf { it.startsWith("http://") || it.startsWith("https://") }?.let { url ->
+                val t = newTab(private = false, select = true, url = url)
+                t.parent = FROM_APP
+            }
+            Intent.ACTION_WEB_SEARCH -> i.getStringExtra(SearchManager.QUERY)?.let { q -> newTab(false, true, url = resolve(q)) }
+            Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { text ->
+                val link = Regex("https?://\\S+").find(text)?.value
+                newTab(false, true, url = link ?: resolve(text))
+            }
+        }
+    }
+
+    private fun restoreTabs() {
+        val (saved, cur) = app.savedTabs()
+        saved.forEach { s ->
+            val t = app.makeTab(false, app.newSession(false, s.desktop))
+            t.url = s.url; t.title = s.title; t.home = s.home || s.url.isBlank(); t.desktop = s.desktop
+            app.tabs.add(t)
+            attach(t)
+            t.session.open(app.runtime)
+            val state = s.state?.let { runCatching { GeckoSession.SessionState.fromString(it) }.getOrNull() }
+            if (state != null) t.session.restoreState(state) else if (!t.home && s.url.startsWith("http")) t.session.loadUri(s.url)
+        }
+        app.current = app.tabs.filter { !it.private }.getOrNull(cur) ?: app.tabs.lastOrNull()
+    }
+
+    // ---- building the screen
+
+    private fun buildUi() {
+        root = FrameLayout(this).apply { setBackgroundColor(pal.frame) }
+        main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // Address capsule
+        leadIcon = icon(R.drawable.ic_search, pal, pal.muted, 20).apply {
+            (layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(14); marginEnd = dp(8) }
+            setOnClickListener { showSiteInfo() }
+        }
+        address = EditText(this).apply {
+            background = null
+            setSingleLine(true)
+            textSize = 15f
+            setTextColor(pal.text); setHintTextColor(pal.faint)
+            hint = "Search or type an address"
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSelectAllOnFocus(true)
+            setPadding(0, 0, 0, 0)
+            layoutParams = lp(0, MATCH, 1f)
+            setOnEditorActionListener { _, action, ev ->
+                if (action == EditorInfo.IME_ACTION_GO || (ev?.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN)) {
+                    submit(text.toString()); true
+                } else false
+            }
+            setOnFocusChangeListener { _, has -> onAddressFocus(has) }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { if (address.hasFocus()) showSuggestions(s?.toString() ?: "") }
+            })
+        }
+        trailBtn = iconButton(R.drawable.ic_reload, pal, "Reload", pal.muted) { onTrailButton() }.apply {
+            layoutParams = lp(dp(44), dp(44))
+        }
+        capsule = row(leadIcon, address, trailBtn).apply {
+            background = round(pal.surface, dp(24).toFloat(), dp(1), pal.line)
+            layoutParams = lp(0, dp(48), 1f)
+        }
+        topBar = row(capsule).apply {
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setBackgroundColor(pal.frame)
+        }
+        main.addView(topBar, lp(MATCH, WRAP))
+
+        // Page area: the page sits on a rounded card, like the desktop app.
+        content = FrameLayout(this).apply {
+            background = round(pal.bg, dp(14).toFloat(), dp(1), pal.line)
+            clipToOutline = true
+        }
+        gecko = GeckoView(this)
+        content.addView(gecko, flp(MATCH, MATCH))
+        progress = View(this).apply { setBackgroundColor(pal.gold); visibility = View.GONE }
+        content.addView(progress, flp(0, dp(2), Gravity.TOP or Gravity.START))
+        suggestList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(6)) }
+        suggest = ScrollView(this).apply {
+            setBackgroundColor(pal.bg); visibility = View.GONE
+            addView(suggestList)
+        }
+        content.addView(suggest, flp(MATCH, MATCH))
+        main.addView(content, lp(MATCH, 0, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
+
+        // Find in page
+        findText = EditText(this).apply {
+            hint = "Find in page"; setSingleLine(true); textSize = 15f; background = null
+            setTextColor(pal.text); setHintTextColor(pal.faint)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            layoutParams = lp(0, MATCH, 1f)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { find(s?.toString() ?: "", false) }
+            })
+            setOnEditorActionListener { _, _, _ -> find(text.toString(), false); true }
+        }
+        findCount = label("", pal, 13f, pal.muted).apply { setPadding(dp(8), 0, dp(4), 0) }
+        findBar = row(
+            findText, findCount,
+            iconButton(R.drawable.ic_back, pal, "Previous") { find(findText.text.toString(), true) }.apply { rotation = 90f },
+            iconButton(R.drawable.ic_back, pal, "Next") { find(findText.text.toString(), false) }.apply { rotation = -90f },
+            iconButton(R.drawable.ic_close, pal, "Close") { closeFind() },
+        ).apply {
+            setPadding(dp(16), 0, dp(4), 0)
+            background = round(pal.surface, dp(24).toFloat(), dp(1), pal.line)
+            visibility = View.GONE
+        }
+        main.addView(findBar, lp(MATCH, dp(50)).apply { setMargins(dp(8), dp(6), dp(8), 0) })
+
+        // Bottom bar: easy to reach with a thumb.
+        backBtn = iconButton(R.drawable.ic_back, pal, "Back") { goBackSomewhere() }
+        fwdBtn = iconButton(R.drawable.ic_forward, pal, "Forward") { app.current?.session?.goForward() }
+        val homeBtn = iconButton(R.drawable.ic_yorb, pal, "Start page", pal.gold) { goHome() }
+        tabsBtn = TextView(this).apply {
+            gravity = Gravity.CENTER; textSize = 12f; setTextColor(pal.text)
+            background = round(0, dp(6).toFloat(), dp(2), pal.text)
+            contentDescription = "Tabs"
+        }
+        val tabsWrap = FrameLayout(this).apply {
+            addView(tabsBtn, flp(dp(22), dp(22), Gravity.CENTER))
+            background = ripple(this@MainActivity, pal, null, dp(24).toFloat())
+            setOnClickListener { showTabs() }
+            setOnLongClickListener { newTab(false, true); true }
+            contentDescription = "Tabs"
+        }
+        val menuBtn = iconButton(R.drawable.ic_dots, pal, "Menu") { showMenu() }
+        bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(pal.frame)
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            listOf<View>(backBtn, fwdBtn, homeBtn, tabsWrap, menuBtn).forEach { v ->
+                addView(v, lp(0, dp(50), 1f))
+            }
+        }
+        main.addView(bottomBar, lp(MATCH, WRAP))
+
+        // A short message above the bottom bar ("Downloaded …  Open").
+        notice = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(10), dp(8), dp(10))
+            background = round(pal.surface2, dp(16).toFloat(), dp(1), pal.line)
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
+        }
+
+        root.addView(main, flp(MATCH, MATCH))
+        root.addView(notice, flp(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(70)) })
+        setContentView(root)
+
+        // Room for the phone's status bar, navigation bar and keyboard.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            if (fullScreen) v.setPadding(0, 0, 0, 0)
+            else v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            insets
+        }
+        val ctl = WindowCompat.getInsetsController(window, root)
+        ctl.isAppearanceLightStatusBars = !pal.dark
+        ctl.isAppearanceLightNavigationBars = !pal.dark
+    }
+
+    private fun currentStart(): StartPage? = if (app.current?.private == true) privateStart else startPage
+
+    // ---- tabs
+
+    fun newTab(private: Boolean, select: Boolean, url: String? = null, session: GeckoSession? = null): Tab {
+        val t = app.makeTab(private, session ?: app.newSession(private))
+        app.tabs.add(t)
+        attach(t)
+        if (session == null) t.session.open(app.runtime)
+        if (url != null) { t.home = false; t.url = url; t.session.loadUri(url) }
+        if (select) select(t)
+        updateTabCount()
+        return t
+    }
+
+    fun select(t: Tab, tries: Int = 0) {
+        val prev = app.current
+        if (prev != null && prev !== t && !prev.home) capture(prev)
+        app.current = t
+        if (!t.session.isOpen) {
+            // A tab the engine opens itself is ready a moment later.
+            if (tries < 40) handler.postDelayed({ if (app.current === t) select(t, tries + 1) }, 25)
+            return
+        }
+        if (gecko.session !== t.session) {
+            gecko.releaseSession()
+            gecko.setSession(t.session)
+        }
+        t.session.setActive(true)
+        app.tabs.filter { it !== t }.forEach { runCatching { it.session.setActive(false) } }
+        showPageOrHome()
+        refreshBars()
+        updateTabCount()
+    }
+
+    fun closeTab(t: Tab) {
+        val i = app.tabs.indexOf(t)
+        if (i < 0) return
+        app.tabs.removeAt(i)
+        if (gecko.session === t.session) gecko.releaseSession()
+        t.session.close()
+        if (app.current === t) {
+            val parent = app.tabs.firstOrNull { it.id == t.parent }
+            val next = parent ?: app.tabs.filter { it.private == t.private }.getOrNull(minOf(i, app.tabs.size - 1))
+                ?: app.tabs.lastOrNull()
+            app.current = null
+            if (next != null) select(next) else newTab(false, true)
+        }
+        updateTabCount()
+        app.saveTabs()
+    }
+
+    private fun updateTabCount() {
+        val n = app.tabs.size
+        tabsBtn.text = if (n > 99) ":D" else n.toString()
+        val priv = app.current?.private == true
+        tabsBtn.background = round(0, dp(6).toFloat(), dp(2), if (priv) pal.privateTint else pal.text)
+        tabsBtn.setTextColor(if (priv) pal.privateTint else pal.text)
+    }
+
+    private fun capture(t: Tab, done: () -> Unit = {}) {
+        if (gecko.session !== t.session || t.home) { done(); return }
+        runCatching {
+            gecko.capturePixels().accept({ b: Bitmap? ->
+                if (b != null && b.width > 0) t.thumb = runCatching {
+                    val w = dp(220)
+                    val scaled = Bitmap.createScaledBitmap(b, w, maxOf(1, b.height * w / b.width), true)
+                    val h = minOf(scaled.height, dp(300))
+                    if (scaled.height > h) Bitmap.createBitmap(scaled, 0, 0, w, h) else scaled
+                }.getOrNull()
+                done()
+            }, { _ -> done() })
+        }.onFailure { done() }
+    }
+
+    /** Shows the start page or the website for the current tab. */
+    private fun showPageOrHome() {
+        val t = app.current ?: return
+        if (t.home) {
+            val sp = if (t.private) (privateStart ?: StartPage(this, true).also { privateStart = it; content.addView(it, 1, flp(MATCH, MATCH)) })
+            else (startPage ?: StartPage(this, false).also { startPage = it; content.addView(it, 1, flp(MATCH, MATCH)) })
+            sp.visibility = View.VISIBLE
+            sp.refresh()
+            (if (t.private) startPage else privateStart)?.visibility = View.GONE
+            gecko.visibility = View.INVISIBLE
+        } else {
+            startPage?.visibility = View.GONE
+            privateStart?.visibility = View.GONE
+            gecko.visibility = View.VISIBLE
+        }
+    }
+
+    fun goHome() {
+        val t = app.current ?: return
+        closePanel()
+        t.home = true
+        showPageOrHome(); refreshBars()
+        startPage?.scrollTo(0, 0)
+    }
+
+    // ---- opening pages
+
+    fun resolve(text: String): String =
+        YardData.resolveInput(text, app.prefs.engine, YardData.country(app.prefs.country)) ?: ""
+
+    /** Opens a page in the current tab. */
+    fun open(url: String) {
+        val t = app.current ?: return
+        closePanel()
+        t.home = false
+        t.url = url
+        t.session.loadUri(url)
+        showPageOrHome(); refreshBars()
+    }
+
+    private fun submit(text: String) {
+        val url = resolve(text)
+        if (url.isEmpty()) return
+        address.clearFocus()
+        hideKeyboard()
+        open(url)
+    }
+
+    fun focusAddress() {
+        address.requestFocus()
+        address.selectAll()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(address, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun hideKeyboard() {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(address.windowToken, 0)
+    }
+
+    private fun onAddressFocus(has: Boolean) {
+        val t = app.current
+        if (has) {
+            address.setText(if (t == null || t.home) "" else t.url)
+            address.selectAll()
+            capsule.background = round(pal.surface, dp(24).toFloat(), dp(2), pal.gold)
+            showSuggestions(address.text.toString())
+        } else {
+            capsule.background = round(pal.surface, dp(24).toFloat(), dp(1), pal.line)
+            suggest.visibility = View.GONE
+            refreshBars()
+        }
+        refreshTrail()
+    }
+
+    private fun onTrailButton() {
+        val t = app.current ?: return
+        when {
+            address.hasFocus() -> address.setText("")
+            t.home -> focusAddress()
+            t.loading -> t.session.stop()
+            else -> t.session.reload()
+        }
+    }
+
+    private fun refreshTrail() {
+        val t = app.current
+        val (res, desc) = when {
+            address.hasFocus() -> R.drawable.ic_close to "Clear"
+            t == null || t.home -> R.drawable.ic_search to "Search"
+            t.loading -> R.drawable.ic_close to "Stop"
+            else -> R.drawable.ic_reload to "Reload"
+        }
+        trailBtn.setImageResource(res); trailBtn.contentDescription = desc; trailBtn.tooltipText = desc
+    }
+
+    /** Updates the address, lock, progress and back/forward to match the tab. */
+    fun refreshBars() {
+        val t = app.current ?: return
+        if (!address.hasFocus()) {
+            address.setText(if (t.home) "" else displayUrl(t.url))
+            address.hint = if (t.private) "Search privately" else "Search or type an address"
+        }
+        val (res, color) = when {
+            t.home && t.private -> R.drawable.ic_private to pal.privateTint
+            t.home -> R.drawable.ic_search to pal.muted
+            t.url.startsWith("https://") && t.secure -> R.drawable.ic_lock to (if (t.private) pal.privateTint else pal.muted)
+            t.url.startsWith("http://") -> R.drawable.ic_warn to pal.danger
+            else -> R.drawable.ic_globe to pal.muted
+        }
+        leadIcon.setImageResource(res)
+        leadIcon.imageTintList = android.content.res.ColorStateList.valueOf(color)
+        leadIcon.contentDescription = if (res == R.drawable.ic_lock) "Secure connection" else if (res == R.drawable.ic_warn) "Not secure" else null
+        val showProgress = t.loading && !t.home
+        progress.visibility = if (showProgress) View.VISIBLE else View.GONE
+        if (showProgress) {
+            progress.layoutParams = (progress.layoutParams as FrameLayout.LayoutParams).apply {
+                width = (content.width * maxOf(5, t.progress) / 100)
+            }
+            progress.requestLayout()
+        }
+        backBtn.alpha = if (t.canBack || !t.home || t.parent != null) 1f else 0.35f
+        fwdBtn.alpha = if (t.canForward) 1f else 0.35f
+        fwdBtn.isEnabled = t.canForward
+        refreshTrail()
+        updateTabCount()
+    }
+
+    private fun displayUrl(url: String): String {
+        if (url.startsWith("resource://android/assets/error.html")) {
+            return Uri.parse(url).getQueryParameter("url") ?: url
+        }
+        val e = YardData.engines.firstOrNull { url.startsWith(it.url + "?") }
+        if (e != null) Uri.parse(url).getQueryParameter("q")?.let { return it }
+        return prettyUrl(url)
+    }
+
+    // ---- back button
+
+    private fun goBackSomewhere() {
+        val t = app.current
+        when {
+            fullScreen -> t?.session?.exitFullScreen()
+            panel != null -> closePanel()
+            address.hasFocus() -> { address.clearFocus(); hideKeyboard() }
+            findBar.visibility == View.VISIBLE -> closeFind()
+            t == null -> finish()
+            t.home && t.canBack && t.url.isNotBlank() -> { t.home = false; showPageOrHome(); refreshBars() }
+            !t.home && t.canBack -> t.session.goBack()
+            t.parent == FROM_APP -> { closeTab(t); moveTaskToBack(true) }
+            t.parent != null -> closeTab(t)
+            !t.home -> goHome()
+            else -> moveTaskToBack(true)
+        }
+    }
+
+    // ---- the engine's messages for each tab
+
+    private fun attach(t: Tab) {
+        val s = t.session
+        s.progressDelegate = object : ProgressDelegate {
+            override fun onPageStart(session: GeckoSession, url: String) {
+                t.loading = true; t.progress = 5
+                if (app.current === t) refreshBars()
+            }
+            override fun onPageStop(session: GeckoSession, success: Boolean) {
+                t.loading = false; t.progress = 100
+                if (app.current === t) refreshBars()
+            }
+            override fun onProgressChange(session: GeckoSession, p: Int) {
+                t.progress = p
+                if (app.current === t) refreshBars()
+            }
+            override fun onSecurityChange(session: GeckoSession, info: ProgressDelegate.SecurityInformation) {
+                t.secure = info.isSecure
+                if (app.current === t) refreshBars()
+            }
+            override fun onSessionStateChange(session: GeckoSession, state: GeckoSession.SessionState) {
+                t.state = state
+                if (!t.private) scheduleSave()
+            }
+        }
+        s.navigationDelegate = object : NavigationDelegate {
+            override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
+                if (url == null || url == "about:blank") return
+                t.url = url
+                if (!url.startsWith("resource://")) t.home = false
+                if (app.current === t) { showPageOrHome(); refreshBars() }
+            }
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { t.canBack = canGoBack; if (app.current === t) refreshBars() }
+            override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward; if (app.current === t) refreshBars() }
+            override fun onLoadRequest(session: GeckoSession, request: NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
+                val scheme = Uri.parse(request.uri).scheme?.lowercase() ?: return null
+                if (scheme in WEB_SCHEMES) return null
+                openOutside(request.uri, session)
+                return GeckoResult.deny()
+            }
+            override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
+                val ns = app.newSession(t.private, t.desktop)
+                val nt = newTab(t.private, select = false, session = ns)
+                nt.home = false; nt.url = uri; nt.parent = t.id; nt.desktop = t.desktop
+                handler.post { select(nt) }
+                return GeckoResult.fromValue(ns)
+            }
+            override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? =
+                GeckoResult.fromValue(errorPage(uri ?: "", error))
+        }
+        s.contentDelegate = object : ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) {
+                t.title = title ?: ""
+                if (!t.private) app.history.title(t.url, title)
+            }
+            override fun onFullScreen(session: GeckoSession, full: Boolean) { setFullScreen(full) }
+            override fun onCloseRequest(session: GeckoSession) { closeTab(t) }
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) { saveDownload(response) }
+            override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: ContentDelegate.ContextElement) {
+                showContextMenu(t, element)
+            }
+            override fun onCrash(session: GeckoSession) { recover(t) }
+            override fun onKill(session: GeckoSession) { recover(t) }
+        }
+        s.permissionDelegate = Permissions(t)
+        s.promptDelegate = prompts
+        s.historyDelegate = object : HistoryDelegate {
+            override fun onVisited(session: GeckoSession, url: String, lastVisitedURL: String?, flags: Int): GeckoResult<Boolean>? {
+                if (t.private) return GeckoResult.fromValue(false)
+                if ((flags and HistoryDelegate.VISIT_TOP_LEVEL) == 0) return GeckoResult.fromValue(false)
+                if ((flags and (HistoryDelegate.VISIT_REDIRECT_SOURCE or HistoryDelegate.VISIT_REDIRECT_SOURCE_PERMANENT or HistoryDelegate.VISIT_UNRECOVERABLE_ERROR)) != 0) return GeckoResult.fromValue(false)
+                app.history.add(url, t.title.takeIf { t.url == url })
+                return GeckoResult.fromValue(true)
+            }
+        }
+        s.selectionActionDelegate = BasicSelectionActionDelegate(this)
+    }
+
+    /** A tab's page process stopped: start it again where it was. */
+    private fun recover(t: Tab) {
+        handler.post {
+            val i = app.tabs.indexOf(t)
+            if (i < 0) return@post
+            val wasCurrent = app.current === t
+            if (gecko.session === t.session) gecko.releaseSession()
+            runCatching { t.session.close() }
+            val nt = app.makeTab(t.private, app.newSession(t.private, t.desktop)).also {
+                it.url = t.url; it.title = t.title; it.home = t.home; it.parent = t.parent; it.desktop = t.desktop; it.state = t.state
+            }
+            app.tabs[i] = nt
+            attach(nt)
+            nt.session.open(app.runtime)
+            val st = t.state
+            if (st != null) nt.session.restoreState(st) else if (nt.url.startsWith("http")) nt.session.loadUri(nt.url)
+            if (wasCurrent) { app.current = null; select(nt); notify("The page stopped working, so Yard reloaded it.") }
+        }
+    }
+
+    private val saveRunnable = Runnable { app.saveTabs() }
+    private fun scheduleSave() { handler.removeCallbacks(saveRunnable); handler.postDelayed(saveRunnable, 1500) }
+
+    /** tel:, mailto:, WhatsApp and other app links open in their apps. */
+    private fun openOutside(uri: String, session: GeckoSession) {
+        try {
+            val intent = if (uri.startsWith("intent:", true)) {
+                Intent.parseUri(uri, Intent.URI_INTENT_SCHEME).apply {
+                    component = null; selector = null
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                }
+            } else Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addCategory(Intent.CATEGORY_BROWSABLE)
+            if (uri.startsWith("javascript:", true) || uri.startsWith("file:", true) || uri.startsWith("content:", true)) return
+            try {
+                startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                val fallback = intent.getStringExtra("browser_fallback_url")
+                if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) session.loadUri(fallback)
+                else intent.`package`?.let { pkg -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))) } }
+                    ?: notify("No app on this phone can open that link.")
+            }
+        } catch (_: Exception) {
+            notify("No app on this phone can open that link.")
+        }
+    }
+
+    private fun errorPage(uri: String, e: WebRequestError): String {
+        val host = hostOf(uri).removePrefix("www.").ifBlank { uri.take(60) }
+        val (title, msg) = when {
+            e.code == WebRequestError.ERROR_UNKNOWN_HOST -> "Can't find $host" to "Check the address for typos, or check that you're connected to the internet."
+            e.code == WebRequestError.ERROR_OFFLINE -> "You're offline" to "Connect to Wi-Fi or mobile data and try again."
+            e.code == WebRequestError.ERROR_NET_TIMEOUT -> "$host is taking too long" to "The site may be busy or your connection is slow. Try again in a moment."
+            e.code == WebRequestError.ERROR_CONNECTION_REFUSED -> "$host isn't answering" to "The site may be down right now. Try again later."
+            e.code == WebRequestError.ERROR_HTTPS_ONLY -> "$host has no secure connection" to "Secure connections only is on, so Yard didn't open this page. You can turn it off in Settings › Privacy (private tabs always use it)."
+            e.category == WebRequestError.ERROR_CATEGORY_SAFEBROWSING -> "Dangerous site blocked" to "$host has been reported for stealing information or harming devices. Yard didn't open it."
+            e.category == WebRequestError.ERROR_CATEGORY_SECURITY -> "This connection isn't safe" to "$host's security certificate couldn't be trusted, so someone could be pretending to be the site. Yard didn't open it."
+            e.category == WebRequestError.ERROR_CATEGORY_NETWORK -> "Couldn't reach $host" to "Check your connection and try again."
+            else -> "This page couldn't open" to "Something went wrong opening $host."
+        }
+        fun q(s: String) = URLEncoder.encode(s, "UTF-8")
+        return "resource://android/assets/error.html?title=${q(title)}&msg=${q(msg)}&url=${q(uri)}&dark=${if (pal.dark) 1 else 0}" +
+            "&retry=${if (e.category == WebRequestError.ERROR_CATEGORY_SAFEBROWSING || e.category == WebRequestError.ERROR_CATEGORY_SECURITY) 0 else 1}"
+    }
+
+    // ---- full screen video
+
+    private fun setFullScreen(full: Boolean) {
+        fullScreen = full
+        val ctl = WindowCompat.getInsetsController(window, root)
+        if (full) {
+            topBar.visibility = View.GONE; bottomBar.visibility = View.GONE
+            ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctl.hide(WindowInsetsCompat.Type.systemBars())
+            (content.layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, 0, 0)
+            content.background = null
+        } else {
+            topBar.visibility = View.VISIBLE; bottomBar.visibility = View.VISIBLE
+            ctl.show(WindowInsetsCompat.Type.systemBars())
+            (content.layoutParams as LinearLayout.LayoutParams).setMargins(dp(6), 0, dp(6), 0)
+            content.background = round(pal.bg, dp(14).toFloat(), dp(1), pal.line)
+        }
+        content.requestLayout()
+        ViewCompat.requestApplyInsets(root)
+    }
+
+    // ---- site permissions (location, camera, microphone …)
+
+    private var pendingAndroid: PermissionDelegate.Callback? = null
+    private val askAndroid = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        val cb = pendingAndroid; pendingAndroid = null
+        if (res.values.all { it }) cb?.grant() else cb?.reject()
+    }
+
+    private inner class Permissions(private val t: Tab) : PermissionDelegate {
+        override fun onAndroidPermissionsRequest(session: GeckoSession, permissions: Array<out String>?, callback: PermissionDelegate.Callback) {
+            if (permissions.isNullOrEmpty()) { callback.grant(); return }
+            pendingAndroid?.reject()
+            pendingAndroid = callback
+            askAndroid.launch(arrayOf(*permissions))
+        }
+
+        override fun onContentPermissionRequest(session: GeckoSession, perm: PermissionDelegate.ContentPermission): GeckoResult<Int>? {
+            val host = hostOf(perm.uri).removePrefix("www.")
+            val what = when (perm.permission) {
+                PermissionDelegate.PERMISSION_GEOLOCATION -> "know your location"
+                PermissionDelegate.PERMISSION_MEDIA_KEY_SYSTEM_ACCESS -> "play protected video (DRM)"
+                PermissionDelegate.PERMISSION_STORAGE_ACCESS -> "use its cookies on this site (often needed for sign-in)"
+                PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> return GeckoResult.fromValue(PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE -> return GeckoResult.fromValue(PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE -> return GeckoResult.fromValue(PermissionDelegate.ContentPermission.VALUE_DENY)
+                // Web notifications come in a later version.
+                else -> return GeckoResult.fromValue(PermissionDelegate.ContentPermission.VALUE_DENY)
+            }
+            val res = GeckoResult<Int>()
+            ask("$host wants to $what", "Allow", "Block", { res.complete(PermissionDelegate.ContentPermission.VALUE_ALLOW) }) {
+                res.complete(PermissionDelegate.ContentPermission.VALUE_DENY)
+            }
+            return res
+        }
+
+        override fun onMediaPermissionRequest(session: GeckoSession, uri: String, video: Array<out PermissionDelegate.MediaSource>?, audio: Array<out PermissionDelegate.MediaSource>?, callback: PermissionDelegate.MediaCallback) {
+            val host = hostOf(uri).removePrefix("www.")
+            val v: PermissionDelegate.MediaSource? = video?.firstOrNull { it.source == PermissionDelegate.MediaSource.SOURCE_CAMERA } ?: video?.firstOrNull()
+            val a: PermissionDelegate.MediaSource? = audio?.firstOrNull()
+            val what = listOfNotNull(if (v != null) "camera" else null, if (a != null) "microphone" else null).joinToString(" and ")
+            if (what.isEmpty()) { callback.reject(); return }
+            ask("$host wants to use your $what", "Allow", "Block", { callback.grant(v, a) }) { callback.reject() }
+        }
+    }
+
+    private fun ask(title: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit) {
+        var answered = false
+        dialog().setTitle(title)
+            .setPositiveButton(yes) { _, _ -> answered = true; onYes() }
+            .setNegativeButton(no) { _, _ -> answered = true; onNo() }
+            .setOnDismissListener { if (!answered) onNo() }
+            .show()
+    }
+
+    fun dialog(): AlertDialog.Builder = AlertDialog.Builder(
+        this, if (pal.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+    )
+
+    // ---- files
+
+    private var pickCallback: ((Array<Uri>?) -> Unit)? = null
+    private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val cb = pickCallback; pickCallback = null
+        val data = r.data
+        if (r.resultCode != RESULT_OK || data == null) { cb?.invoke(null); return@registerForActivityResult }
+        val clip = data.clipData
+        val uris = if (clip != null) Array(clip.itemCount) { clip.getItemAt(it).uri } else data.data?.let { arrayOf(it) }
+        cb?.invoke(uris)
+    }
+
+    fun pickFiles(mimes: Array<String>, multiple: Boolean, done: (Array<Uri>?) -> Unit) {
+        pickCallback?.invoke(null)
+        pickCallback = done
+        val types = mimes.mapNotNull { m ->
+            when {
+                m.contains('/') -> m
+                m.startsWith(".") -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(m.removePrefix("."))
+                else -> null
+            }
+        }.distinct()
+        val i = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (types.size == 1) types[0] else "*/*"
+            if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple)
+        }
+        try { picker.launch(Intent.createChooser(i, "Choose a file")) } catch (_: Exception) { pickCallback = null; done(null) }
+    }
+
+    /** Saves a download to the phone's Downloads folder. */
+    private fun saveDownload(r: WebResponse) {
+        fun header(name: String) = r.headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+        val mime = header("Content-Type")?.substringBefore(';')?.trim()?.ifBlank { null } ?: "application/octet-stream"
+        val name = URLUtil.guessFileName(r.uri, header("Content-Disposition"), mime).replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val body = r.body
+        if (Build.VERSION.SDK_INT >= 29 && body != null) {
+            notify("Downloading $name…")
+            Io.bg.execute {
+                var uri: Uri? = null
+                var size = 0L
+                val ok = runCatching {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, mime)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                    contentResolver.openOutputStream(uri!!)!!.use { out -> body.use { size = it.copyTo(out) } }
+                    contentResolver.update(uri!!, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                }.isSuccess
+                Net.ui {
+                    val u = uri
+                    if (ok && u != null) {
+                        app.downloads.add(Download(name, u.toString(), mime, System.currentTimeMillis(), size))
+                        notify("Downloaded $name", "Open") { openDownload(u.toString(), mime) }
+                    } else {
+                        u?.let { runCatching { contentResolver.delete(it, null, null) } }
+                        notify("Couldn't download $name.")
+                    }
+                }
+            }
+        } else if (r.uri.startsWith("http")) {
+            runCatching { body?.close() }
+            downloadUrl(r.uri, name, mime)
+        } else notify("Couldn't download $name.")
+    }
+
+    /** Downloads with the phone's own download manager (links and pictures). */
+    fun downloadUrl(url: String, nameIn: String? = null, mimeIn: String? = null) {
+        val mime = mimeIn ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(url))
+        val name = nameIn ?: URLUtil.guessFileName(url, null, mime)
+        runCatching {
+            val req = DownloadManager.Request(Uri.parse(url))
+                .setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                .addRequestHeader("User-Agent", "Mozilla/5.0 (Linux; Android) YardBrowser/Android")
+            if (mime != null) req.setMimeType(mime)
+            (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
+            app.downloads.add(Download(name, url, mime ?: "", System.currentTimeMillis(), 0))
+            notify("Downloading $name… (see your notifications)")
+        }.onFailure { notify("Couldn't download $name.") }
+    }
+
+    fun openDownload(uri: String, mime: String) {
+        if (uri.startsWith("http")) {
+            runCatching { startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), mime.ifBlank { "*/*" })
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            notify("No app on this phone can open this file.")
+        }
+    }
+
+    // ---- long-press on links and pictures
+
+    private fun showContextMenu(t: Tab, el: ContentDelegate.ContextElement) {
+        val link = el.linkUri
+        val src = el.srcUri
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (link != null && link.startsWith("http")) {
+            items += "Open in new tab" to { newTab(t.private, select = false, url = link).parent = t.id; notify("Opened in a new tab", "Switch") { app.tabs.lastOrNull()?.let { select(it) } } }
+            if (!t.private) items += "Open in private tab" to { newTab(true, select = true, url = link) }
+            items += "Copy link" to { copy(link) }
+            items += "Share link" to { share(el.title ?: "", link) }
+            items += "Download link" to { downloadUrl(link) }
+        }
+        if (src != null && src.startsWith("http") && el.type == ContentDelegate.ContextElement.TYPE_IMAGE) {
+            items += "Open picture in new tab" to { newTab(t.private, select = true, url = src).parent = t.id }
+            items += "Download picture" to { downloadUrl(src) }
+            items += "Copy picture address" to { copy(src) }
+        }
+        if (items.isEmpty()) return
+        val title = prettyUrl(link ?: src ?: "").take(90)
+        dialog().setTitle(title).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    fun copy(text: String) {
+        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("link", text))
+        if (Build.VERSION.SDK_INT < 33) notify("Copied")
+    }
+
+    fun share(title: String, text: String) {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        if (title.isNotBlank()) i.putExtra(Intent.EXTRA_SUBJECT, title)
+        runCatching { startActivity(Intent.createChooser(i, "Share")) }
+    }
+
+    // ---- short messages
+
+    private val hideNotice = Runnable { notice.visibility = View.GONE }
+
+    fun notify(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+        notice.removeAllViews()
+        notice.addView(label(text, pal, 14f, pal.text, lines = 2).apply { layoutParams = lp(0, WRAP, 1f) })
+        if (action != null) notice.addView(label(action, pal, 14f, pal.gold, bold = true).apply {
+            setPadding(dp(14), dp(8), dp(12), dp(8))
+            setOnClickListener { notice.visibility = View.GONE; onAction?.invoke() }
+        })
+        notice.visibility = View.VISIBLE
+        handler.removeCallbacks(hideNotice)
+        handler.postDelayed(hideNotice, if (action != null) 6000 else 3500)
+    }
+
+    // ---- suggestions while typing
+
+    private fun showSuggestions(text: String) {
+        suggest.visibility = View.VISIBLE
+        suggestList.removeAllViews()
+        val q = text.trim()
+        val seq = ++suggestSeq
+        if (q.isEmpty()) {
+            // Recent pages, to get back quickly.
+            if (app.current?.private != true) app.history.all.take(6).forEach { v ->
+                suggestList.addView(suggestRow(R.drawable.ic_history, v.title.ifBlank { prettyUrl(v.url) }, prettyUrl(v.url)) { open(v.url); address.clearFocus(); hideKeyboard() })
+            }
+            app.current?.takeIf { !it.home }?.let { t ->
+                suggestList.addView(suggestRow(R.drawable.ic_share, "Copy this page's address", prettyUrl(t.url)) { copy(t.url); address.clearFocus() }, 0)
+            }
+            return
+        }
+        val url = resolve(q)
+        val engine = YardData.engine(app.prefs.engine)
+        val isAddress = !url.startsWith(engine.url + "?")
+        suggestList.addView(
+            if (isAddress) suggestRow(R.drawable.ic_globe, prettyUrl(url), "Open") { submit(q) }
+            else suggestRow(R.drawable.ic_search, q, "Search with ${engine.name}") { submit(q) }
+        )
+        app.tabs.filter { it !== app.current && !it.home && (it.title.contains(q, true) || it.url.contains(q, true)) }.take(2).forEach { t ->
+            suggestList.addView(suggestRow(R.drawable.ic_tabs, t.title.ifBlank { prettyUrl(t.url) }, "Switch to this tab") {
+                address.clearFocus(); hideKeyboard(); select(t)
+            })
+        }
+        app.bookmarks.search(q, 3).forEach { m ->
+            suggestList.addView(suggestRow(R.drawable.ic_star, m.title, prettyUrl(m.url)) { address.clearFocus(); hideKeyboard(); open(m.url) })
+        }
+        if (app.current?.private != true) app.history.search(q, 4).forEach { v ->
+            if (app.bookmarks.has(v.url)) return@forEach
+            suggestList.addView(suggestRow(R.drawable.ic_history, v.title.ifBlank { prettyUrl(v.url) }, prettyUrl(v.url)) { address.clearFocus(); hideKeyboard(); open(v.url) })
+        }
+        // The search engine's suggestions (not in private tabs).
+        if (app.current?.private == true || q.length < 2 || isAddress) return
+        handler.postDelayed({
+            if (seq != suggestSeq) return@postDelayed
+            Io.bg.execute {
+                val list = Net.suggestions(engine, q)
+                Net.ui {
+                    if (seq != suggestSeq || !address.hasFocus()) return@ui
+                    list.filter { !it.equals(q, true) }.take(5).forEach { s ->
+                        suggestList.addView(suggestRow(R.drawable.ic_search, s, null) { submit(s) })
+                    }
+                }
+            }
+        }, 160)
+    }
+
+    private fun suggestRow(iconRes: Int, title: String, sub: String?, onClick: () -> Unit): View {
+        val texts = column(label(title, pal, 15f)).apply { layoutParams = lp(0, WRAP, 1f) }
+        if (!sub.isNullOrBlank()) texts.addView(label(sub, pal, 12f, pal.faint))
+        return row(icon(iconRes, pal, pal.muted, 20).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(14) }, texts).apply {
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = ripple(this@MainActivity, pal)
+            setOnClickListener { onClick() }
+        }
+    }
+
+    // ---- find in page
+
+    fun openFind() {
+        val t = app.current ?: return
+        if (t.home) return
+        findBar.visibility = View.VISIBLE
+        findText.requestFocus()
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(findText, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun find(text: String, backwards: Boolean) {
+        val t = app.current ?: return
+        if (text.isEmpty()) { t.session.finder.clear(); findCount.text = ""; return }
+        t.session.finder.find(text, if (backwards) GeckoSession.FINDER_FIND_BACKWARDS else 0).accept({ r ->
+            findCount.text = if (r == null || r.total == 0) "0/0" else "${r.current}/${r.total}"
+        }, { _ -> })
+    }
+
+    private fun closeFind() {
+        app.current?.session?.finder?.clear()
+        findBar.visibility = View.GONE
+        findText.setText("")
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(findText.windowToken, 0)
+    }
+
+    // ---- menu
+
+    private fun showMenu() {
+        val t = app.current ?: return
+        val sheet = Sheet(this)
+        val page = !t.home && t.url.startsWith("http")
+        if (page) {
+            val marked = app.bookmarks.has(t.url)
+            sheet.header(t.title.ifBlank { hostOf(t.url) }, prettyUrl(t.url), if (marked) "Saved" else "Bookmark", marked) {
+                val now = app.bookmarks.toggle(t.url, t.title)
+                notify(if (now) "Bookmarked" else "Bookmark removed")
+            }
+        }
+        sheet.item(R.drawable.ic_plus, "New tab") { newTab(false, true) }
+        sheet.item(R.drawable.ic_private, "Private tab") { newTab(true, true) }
+        sheet.item(R.drawable.ic_bookmark, "Bookmarks") { Panels(this).bookmarks() }
+        sheet.item(R.drawable.ic_history, "History") { Panels(this).history() }
+        sheet.item(R.drawable.ic_download, "Downloads") { Panels(this).downloads() }
+        if (page) {
+            sheet.item(R.drawable.ic_find, "Find in page") { openFind() }
+            sheet.item(R.drawable.ic_share, "Share") { share(t.title, t.url) }
+            sheet.item(R.drawable.ic_desktop, if (t.desktop) "Mobile site" else "Desktop site", t.desktop) { toggleDesktop(t) }
+            sheet.item(R.drawable.ic_home, "Add to Home screen") { addShortcut(t) }
+            sheet.item(R.drawable.ic_reload, "Reload") { t.session.reload() }
+        }
+        sheet.item(R.drawable.ic_settings, "Settings") { Panels(this).settings() }
+        sheet.show()
+    }
+
+    private fun toggleDesktop(t: Tab) {
+        t.desktop = !t.desktop
+        t.session.settings.userAgentMode = if (t.desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
+        t.session.settings.viewportMode = if (t.desktop) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE
+        t.session.reload()
+    }
+
+    /** Puts a shortcut to the page on the phone's home screen. */
+    private fun addShortcut(t: Tab) {
+        val sm = getSystemService(ShortcutManager::class.java)
+        if (sm == null || !sm.isRequestPinShortcutSupported) { notify("Your home screen doesn't allow shortcuts."); return }
+        val label = t.title.ifBlank { hostOf(t.url) }.take(24)
+        val info = ShortcutInfo.Builder(this, "page-" + t.url.hashCode())
+            .setShortLabel(label)
+            .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(Intent(Intent.ACTION_VIEW, Uri.parse(t.url), this, MainActivity::class.java))
+            .build()
+        sm.requestPinShortcut(info, null)
+    }
+
+    private fun showSiteInfo() {
+        val t = app.current ?: return
+        if (t.home || !t.url.startsWith("http")) { focusAddress(); return }
+        val host = hostOf(t.url)
+        val secure = t.url.startsWith("https://") && t.secure
+        dialog().setTitle(host)
+            .setMessage(
+                if (secure) "Connection is secure. Information you send to this site (like passwords or card numbers) is private on the way there."
+                else "Connection is not secure. Don't enter passwords or card numbers on this page."
+            )
+            .setPositiveButton(android.R.string.ok, null)
+            .setNeutralButton("Copy address") { _, _ -> copy(t.url) }
+            .show()
+    }
+
+    // ---- panels (tabs, history, settings …)
+
+    fun showPanel(v: View) {
+        closePanel()
+        address.clearFocus(); hideKeyboard()
+        panel = v
+        root.addView(v, flp(MATCH, MATCH))
+        v.alpha = 0f; v.translationY = dp(24).toFloat()
+        v.animate().alpha(1f).translationY(0f).setDuration(160).start()
+    }
+
+    fun closePanel() {
+        val v = panel ?: return
+        panel = null
+        root.removeView(v)
+        if (app.current?.home == true) currentStart()?.refresh()
+    }
+
+    private fun showTabs() {
+        val t = app.current
+        if (t == null) { Panels(this).tabs(); return }
+        var shown = false
+        val go = { if (!shown) { shown = true; Panels(this).tabs() } }
+        capture(t) { go() }
+        handler.postDelayed({ go() }, 250)
+    }
+
+    /** Settings changed: rebuild the screen in the new look; tabs stay open. */
+    fun settingsChanged(rebuild: Boolean) {
+        app.applySettings()
+        startPage?.let { content.removeView(it) }; startPage = null
+        if (rebuild) recreate() else showPageOrHome()
+    }
+
+    private fun welcome() {
+        app.prefs.welcomed = true
+        val c = YardData.country(app.prefs.country)
+        notify("Welcome to Yard. News, weather and banks are set for ${c.short}.", "Change") { Panels(this).settings() }
+    }
+
+    companion object {
+        /** parent value for a tab opened from another app's link. */
+        const val FROM_APP = -1L
+        val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript", "resource", "moz-extension", "view-source", "chrome")
+    }
+}

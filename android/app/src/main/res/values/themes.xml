@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Yard" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/obsidian</item>
+        <item name="android:colorAccent">@color/gold</item>
+        <item name="android:colorPrimary">@color/navy</item>
+        <item name="android:colorPrimaryDark">@color/obsidian</item>
+        <item name="android:statusBarColor">@color/obsidian</item>
+        <item name="android:navigationBarColor">@color/obsidian</item>
+        <item name="android:textColorPrimary">@color/ivory</item>
+        <item name="android:textColorSecondary">@color/platinum</item>
+        <item name="android:alertDialogTheme">@style/Theme.Yard.Dialog</item>
+    </style>
+    <style name="Theme.Yard.Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/gold</item>
+        <item name="android:background">@color/navy</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:textColorPrimary">@color/ivory</item>
+    </style>
+</resources>

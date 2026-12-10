@@ -8,6 +8,8 @@ name: Build installers
 on:
   push:
     branches: [main]
+    # The Android app has its own build (android.yml).
+    paths-ignore: ['android/**', '.github/workflows/android.yml', 'tools/android-data.js']
   workflow_dispatch:
 
 permissions:

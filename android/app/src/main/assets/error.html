@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page couldn't open</title>
+<style>
+  :root { --bg:#090C12; --card:#141B29; --line:#2B3442; --text:#F5F4F0; --muted:#B5BFCE; --gold:#DCC18D; }
+  body.light { --bg:#F3EFE6; --card:#FFFFFF; --line:#DCD4C4; --text:#141B29; --muted:#5B6576; --gold:#A07C43; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 64px 24px; text-align: center; }
+  .mark { width: 64px; height: 64px; border-radius: 22px; background:#141A28; border:1px solid rgba(217,183,124,.3); display:inline-flex; align-items:center; justify-content:center; }
+  h1 { font-size: 22px; font-weight: 500; margin: 22px 0 10px; }
+  p { color: var(--muted); line-height: 1.5; font-size: 15px; margin: 0 0 8px; }
+  .url { font-size: 13px; word-break: break-all; opacity: .8; }
+  button { margin-top: 26px; background: var(--gold); color: #141B29; border: 0; border-radius: 22px; padding: 12px 26px; font-size: 15px; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div class="mark"><svg width="40" height="40" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#D9B77C" stroke-opacity=".7" stroke-width="3"/><path d="M30 29 L50 51 L70 29 M50 51 L50 76" fill="none" stroke="#E6C893" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <h1 id="t"></h1>
+  <p id="m"></p>
+  <p class="url" id="u"></p>
+  <button id="r" hidden>Try again</button>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get('dark') === '0') document.body.classList.add('light');
+  document.getElementById('t').textContent = q.get('title') || "This page couldn't open";
+  document.getElementById('m').textContent = q.get('msg') || '';
+  const url = q.get('url') || '';
+  document.getElementById('u').textContent = url;
+  document.title = q.get('title') || document.title;
+  if (q.get('retry') !== '0' && /^https?:\/\//i.test(url)) {
+    const b = document.getElementById('r');
+    b.hidden = false;
+    b.onclick = () => { location.href = url; };
+  }
+</script>
+</body>
+</html>
