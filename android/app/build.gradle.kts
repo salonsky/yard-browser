@@ -12,7 +12,11 @@ val buildNumber: Int = (project.findProperty("buildNumber") as String?)?.toIntOr
 
 android {
     namespace = "com.yardbrowser.android"
-    compileSdk = 37
+    // The Firefox engine needs the Android 17 QPR2 SDK (37.2) to build
+    // against; the app still runs on Android 8 and up.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.yardbrowser.android"
