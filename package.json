@@ -99,5 +99,6 @@
       "artifactName": "Yard-Browser-Linux.${ext}"
     }
   },
-  "desktopName": "yard-browser.desktop"
+  "desktopName": "yard-browser.desktop",
+  "license": "GPL-3.0-only"
 }

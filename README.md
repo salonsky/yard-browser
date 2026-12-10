@@ -43,7 +43,7 @@ npm start
 
 ## Build installers
 
-Every push to `main` builds Windows and Mac installers (see Actions, Artifacts).
+Every push to `main` builds Windows, Mac and Linux installers (see Actions, Artifacts).
 Bumping `version` in `package.json` and pushing also publishes them to GitHub Releases.
 To build locally: `npm run dist`.
 
@@ -52,3 +52,15 @@ To build locally: `npm run dist`.
 ```
 npm test
 ```
+
+## Licence
+
+Copyright (C) 2026 Stetson Pollard.
+
+Yard Browser is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License, version 3, as published by the
+Free Software Foundation. It is distributed in the hope that it will be
+useful, but without any warranty; see [LICENSE](LICENSE) for details.
+
+The licence covers the code, not the Yard name or logo: see
+[TRADEMARKS.md](TRADEMARKS.md).
