@@ -19,15 +19,8 @@ body { font: 13px var(--font-body); color: var(--text); -webkit-font-smoothing: 
 
 header { display: flex; align-items: center; gap: 14px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--line, rgba(255,255,255,.08));
   background: linear-gradient(180deg, var(--accent-soft), transparent); }
-#ring { width: 38px; height: 38px; flex: none; }
-#ring svg { width: 100%; height: 100%; fill: none; }
-#ring .track { stroke: var(--accent-ring); stroke-width: 2; }
-#ring .arc { stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 34 92; transform-origin: 24px 24px; }
-#ring .y { stroke: var(--accent-strong, var(--accent)); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.loading #ring .arc { animation: spin 1s linear infinite; }
-.loading #ring { filter: drop-shadow(0 0 8px var(--accent-ring)); }
-.ready #ring .arc { stroke-dasharray: 126 0; transition: stroke-dasharray .5s ease; }
-@keyframes spin { to { transform: rotate(360deg); } }
+#ring { width: 42px; height: 42px; flex: none; }
+.loading .ready @keyframes spin { to { transform: rotate(360deg); } }
 
 .title { flex: 1; min-width: 0; }
 .brand { font: 600 11px var(--font-display); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
@@ -54,7 +47,7 @@ footer { padding: 0 16px; display: block; box-sizing: border-box; line-height: 3
   border-top: 1px solid var(--line, rgba(255,255,255,.08)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 footer b { color: var(--text); font-weight: 600; }
 
-@media (prefers-reduced-motion: reduce) { #panel, #backdrop { transition: none; } .loading #ring .arc, .glow { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #panel, #backdrop { transition: none; } .glow { animation: none; } }
 
 /* Typing: suggestions inside the window */
 #typing { display: none; position: absolute; inset: 0; padding: 10px; overflow-y: auto; scrollbar-width: none; }
@@ -92,7 +85,6 @@ footer b { color: var(--text); font-weight: 600; }
 #sugs .t b { font-weight: 600; }
 #sugs .sub { margin-left: auto; padding-left: 14px; color: var(--muted); opacity: .8; font-size: 12px; white-space: nowrap; flex: none; }
 #sugs .sub:empty { display: none; }
-.typing #ring { animation: breatheRing 2s ease-in-out infinite; }
 @keyframes breatheRing { 50% { filter: drop-shadow(0 0 10px var(--accent-ring)); } }
 .typing #full { visibility: hidden; }
 footer .when-typing, .typing footer .when-results { display: none; }
@@ -124,17 +116,7 @@ footer .when-typing, .typing footer .when-results { display: none; }
 @keyframes stepIn { from { opacity: 0; transform: translateY(5px); } }
 
 /* The orb: three gold rings that turn while the AI works and settle when done. */
-#orb { position: relative; width: 28px; height: 28px; flex: none; }
-#orb i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--accent); opacity: .9; }
-#orb i:nth-child(2) { inset: 4px; border-top-color: transparent; border-right-color: var(--accent-strong, var(--accent)); opacity: .7; }
-#orb i:nth-child(3) { inset: 9px; border: 0; background: radial-gradient(circle, var(--accent) 0 40%, transparent 70%); opacity: .8; }
-.working #orb i:nth-child(1) { animation: spin 1.1s linear infinite; }
-.working #orb i:nth-child(2) { animation: spin 1.7s linear infinite reverse; }
-.working #orb i:nth-child(3) { animation: pulse 1.2s ease-in-out infinite; }
-.searching #orb i:nth-child(1) { animation-duration: .7s; }
-.answered #orb i { border-color: var(--accent-ring); }
-.answered #orb i:nth-child(3) { background: radial-gradient(circle, var(--accent) 0 45%, transparent 72%); }
-@keyframes pulse { 50% { transform: scale(.55); opacity: .4; } }
+.working .working .working .searching .answered .answered @keyframes pulse { 50% { transform: scale(.55); opacity: .4; } }
 #answer.working .ans-label { animation: shimmer 1.6s linear infinite; background: linear-gradient(90deg, var(--accent) 30%, #fff6 50%, var(--accent) 70%) 0 0 / 200% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; }
 @keyframes shimmer { to { background-position: -200% 0; } }
@@ -177,11 +159,9 @@ footer .when-typing, .typing footer .when-results { display: none; }
 .ans-setup[hidden] { display: none; }
 .ans-setup a { color: var(--accent); }
 .err #step { color: #E8968E; }
-.thinking #ring .arc { animation: spin .9s linear infinite; }
-.thinking #ring { filter: drop-shadow(0 0 10px var(--accent-ring)); }
+.thinking .thinking #ring { filter: drop-shadow(0 0 10px var(--accent-ring)); }
 @media (prefers-reduced-motion: reduce) {
-  #orb i, #found b, .ans-label, #card, .src { animation: none !important; }
-}
+  }
 
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line-strong, rgba(255,255,255,.14));
   background: transparent; color: var(--muted); font: 500 12.5px var(--font-body); cursor: pointer; white-space: nowrap; }
@@ -202,3 +182,43 @@ footer .when-typing, .typing footer .when-results { display: none; }
 /* Less movement: Settings → Reduce motion, or the computer's own setting */
 .calm *, .calm *::before, .calm *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 @media (prefers-reduced-motion: reduce) { #sugs li, #card, #follow, #step.swap { animation: none; } #orb i, .mini-orb i { animation: none !important; } }
+
+/* The Yard Orb: a Y in a circle. Idle: a soft glow. Thinking: light
+   orbiting the Y. Done: one gentle pulse. Error: a quiet amber ring. */
+#orb { width: 34px; height: 34px; flex: none; }
+.yorb { width: 100%; height: 100%; overflow: visible; display: block; }
+.yorb .disc { fill: #141B29; stroke: #DCC18D; stroke-opacity: .55; stroke-width: 1.4; transition: stroke-opacity .4s, stroke .4s; }
+[data-theme="light"] .yorb .disc { fill: #F5F4F0; }
+.yorb .y { fill: none; stroke: #DCC18D; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.yorb .halo { fill: #DCC18D; opacity: .0; filter: blur(6px); transition: opacity .5s; }
+.yorb .orbits ellipse { fill: none; stroke-width: 1.3; opacity: 0; transform-origin: 32px 32px; transition: opacity .4s; }
+.yorb .o1 { transform: rotate(0deg); } .yorb .o2 { transform: rotate(60deg); } .yorb .o3 { transform: rotate(120deg); }
+.yorb .pulse { fill: none; stroke: #DCC18D; stroke-width: 1.2; opacity: 0; transform-origin: 32px 32px; }
+
+/* idle (typing, or an answer not started) */
+.typing #ring .halo, #answer:not(.working):not(.answered):not(.err) .halo { opacity: .18; animation: idle 3.2s ease-in-out infinite; }
+@keyframes idle { 50% { opacity: .32; } }
+
+/* thinking (results loading, answer being searched or written) */
+.loading #ring .orbits ellipse, .thinking #ring .orbits ellipse, .working #orb .orbits ellipse { opacity: .8; }
+.loading #ring .o1, .thinking #ring .o1, .working #orb .o1 { animation: orbit1 2.4s linear infinite; }
+.loading #ring .o2, .thinking #ring .o2, .working #orb .o2 { animation: orbit2 3.1s linear infinite; }
+.loading #ring .o3, .thinking #ring .o3, .working #orb .o3 { animation: orbit3 3.8s linear infinite; }
+.loading #ring .halo, .working #orb .halo { opacity: .35; }
+.loading #ring .disc, .working #orb .disc { stroke-opacity: .9; }
+.searching #orb .o1 { animation-duration: 1.5s; }
+@keyframes orbit1 { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes orbit2 { from { transform: rotate(60deg); } to { transform: rotate(-300deg); } }
+@keyframes orbit3 { from { transform: rotate(120deg); } to { transform: rotate(480deg); } }
+
+/* done: the orbits fade and one ring pulses out */
+.ready #ring .pulse, .answered #orb .pulse { animation: done 1.1s ease-out 1 both; }
+.ready #ring .disc, .answered #orb .disc { stroke-opacity: 1; }
+@keyframes done { 0% { opacity: .9; transform: scale(1); } 55% { opacity: 0; transform: scale(1.5); } 56% { opacity: 0; transform: scale(1.12); } 100% { opacity: .4; transform: scale(1.12); } }
+.ready #ring .halo, .answered #orb .halo { opacity: .14; }
+
+/* error */
+.err #orb .disc { stroke: #E0A458; stroke-opacity: 1; }
+.err #orb .y { stroke: #E0A458; }
+
+@media (prefers-reduced-motion: reduce) { .yorb * { animation: none !important; } }
