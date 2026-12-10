@@ -26,8 +26,13 @@ tap() {
 }
 
 adb install -r out/Yard-Android-test-x86_64.apk
+# A fresh emulator's launcher sometimes says it isn't responding; let it settle.
+sleep 20
+tap "Wait" || true
 adb shell am start -W -n $ACT
 sleep 30
+tap "Wait" || true
+sleep 2
 shot 01-start-page
 adb shell input swipe 540 1800 540 600 400
 sleep 4
@@ -71,6 +76,13 @@ sleep 3
 adb shell am start -W -n $ACT
 sleep 4
 shot 10-back-in-yard
+
+# A site that doesn't exist shows Yard's own message.
+adb shell am start -W -a android.intent.action.VIEW -d https://no-such-site.yardbrowser.invalid/ $PKG
+sleep 12
+shot 12-site-not-found
+adb shell input keyevent KEYCODE_BACK
+sleep 3
 
 tap "Menu"
 sleep 2
