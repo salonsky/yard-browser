@@ -42,6 +42,8 @@ const PROMPT_H = 44; // "Save password?" bar and the permission bar
 const SIDEBAR_W = 64;
 const SIDEBAR_COMPACT_W = 48;
 const ASSIST_W = 400; // assistant panel on the right
+const CARD_GAP = 8; // the page sits on the frame as a card, this far from the edges
+const CARD_RADIUS = 14;
 
 const UI_BASE = pathToFileURL(path.join(__dirname, 'ui')).href + '/';
 const PAGES = {
@@ -273,7 +275,7 @@ function updateOverlay() {
   const dark = nativeTheme.shouldUseDarkColors;
   try {
     win.setTitleBarOverlay({
-      color: dark ? '#0B0E16' : '#E2DED7',
+      color: dark ? '#090C12' : '#DEDAD2',
       symbolColor: dark ? '#F6F3EB' : '#242936',
       height: Math.round(TITLEBAR_H * uiScale()),
     });
@@ -420,23 +422,38 @@ function push() {
   saveSessionSoon();
 }
 
+let lastStage = '';
 function layout() {
   const active = activeTab();
   if (!win || !active) return;
   const [w, h] = win.getContentSize();
   const full = fullscreenTabId === active.id;
-  const x = full ? 0 : sidebarWidth();
-  const y = full ? 0 : chromeHeight();
+  const x = full ? 0 : sidebarWidth() + Math.round(4 * uiScale());
+  const y = full ? 0 : chromeHeight() + Math.round(2 * uiScale());
   // One right-hand panel at a time: the assistant or a side app.
   const sideApp = !assistantOpen && sideOpen && sideViews[sideOpen] ? sideViews[sideOpen] : null;
   const side = assistantOpen && assistant ? assistant.view : (sideApp ? sideApp.view : null);
   const want = sideApp ? SIDE_APPS[sideOpen].width : ASSIST_W;
   const panel = !full && side ? Math.min(Math.round(want * uiScale()), Math.max(0, w - x - 320)) : 0;
-  active.view.setBounds({ x, y, width: Math.max(0, w - x - panel), height: Math.max(0, h - y) });
+  // The page is a rounded card on Yard's frame, with a small gap around it.
+  const gap = full ? 0 : Math.round(CARD_GAP * uiScale());
+  const radius = full ? 0 : Math.round(CARD_RADIUS * uiScale());
+  const pageW = Math.max(0, w - x - panel - gap - (panel ? gap : 0));
+  const pageH = Math.max(0, h - y - gap);
+  active.view.setBounds({ x, y, width: pageW, height: pageH });
+  try { active.view.setBorderRadius(radius); } catch (_) { /* older Electron */ }
+  const s = uiScale();
+  const stage = full ? null : {
+    page: { x: x / s, y: y / s, w: pageW / s, h: pageH / s },
+    panel: panel ? { x: (w - panel - gap) / s, y: y / s, w: panel / s, h: pageH / s } : null,
+  };
+  const key = JSON.stringify(stage);
+  if (key !== lastStage && !win.webContents.isDestroyed()) { lastStage = key; win.webContents.send('stage', stage); }
   for (const v of [assistant && assistant.view, ...Object.values(sideViews).map((sv) => sv.view)]) {
     if (!v) continue;
     if (panel && v === side) {
-      v.setBounds({ x: w - panel, y, width: panel, height: Math.max(0, h - y) });
+      v.setBounds({ x: w - panel - gap, y, width: panel, height: pageH });
+      try { v.setBorderRadius(radius); } catch (_) { /* older Electron */ }
       win.contentView.addChildView(v); // above the tab views
     } else {
       try { win.contentView.removeChildView(v); } catch (_) { /* not attached */ }
@@ -3490,14 +3507,14 @@ function createWindow() {
     minHeight: 480,
     title: 'Yard Browser',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
-    backgroundColor: dark ? '#0B0E16' : '#E2DED7',
+    backgroundColor: dark ? '#090C12' : '#DEDAD2',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin'
       ? { trafficLightPosition: { x: 14, y: 12 } }
       : {
         titleBarOverlay: {
-          color: dark ? '#0B0E16' : '#E2DED7',
+          color: dark ? '#090C12' : '#DEDAD2',
           symbolColor: dark ? '#F6F3EB' : '#242936',
           height: Math.round(TITLEBAR_H * uiScale()),
         },
@@ -3513,6 +3530,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   // Clicking Yard's toolbar closes the address popup.
   win.webContents.on('focus', () => hideFill(true));
+  win.webContents.on('did-finish-load', () => { lastStage = ''; layout(); });
   win.webContents.once('did-finish-load', async () => {
     try {
       const d = await win.webContents.executeJavaScript(

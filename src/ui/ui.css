@@ -520,3 +520,137 @@ body.workmode #work-badge { display: inline-flex; }
   border-radius: 4px; font-size: 9px; line-height: 13px; font-weight: 700; color: #fff; text-align: center;
   pointer-events: none; box-sizing: border-box;
 }
+
+/* =====================================================================
+   Yard Signature v2: Yard's own shape, not Chrome's.
+   - a textured obsidian frame (fine woven lines and a soft grain) with a
+     champagne glow behind the mark
+   - tabs as floating pills, not folder tabs; the active one has a gold notch
+   - toolbar controls grouped in soft capsules; an address capsule with the Y
+   - the page sits on the frame as a rounded card (see main.js layout)
+   - a floating sidebar rail with a gold marker beside the open section
+   ===================================================================== */
+:root {
+  --frame: #090C12;
+  --capsule: rgba(255, 255, 255, 0.045);
+  --capsule-line: rgba(255, 255, 255, 0.075);
+  --capsule-hover: rgba(255, 255, 255, 0.08);
+  --gold: #DCC18D;
+  --texture-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --texture-lines: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 9px);
+}
+[data-theme='light'] {
+  --frame: #DEDAD2;
+  --capsule: rgba(36, 41, 54, 0.05);
+  --capsule-line: rgba(36, 41, 54, 0.09);
+  --capsule-hover: rgba(36, 41, 54, 0.08);
+  --gold: #8A6D45;
+  --texture-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .1 0 0 0 0 .15 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --texture-lines: repeating-linear-gradient(135deg, rgba(36, 41, 54, 0.025) 0 1px, transparent 1px 9px);
+}
+
+html, body {
+  background:
+    radial-gradient(900px 260px at 0 0, rgba(220, 193, 141, 0.075), transparent 65%),
+    radial-gradient(700px 400px at 100% 100%, rgba(181, 191, 206, 0.035), transparent 70%),
+    var(--texture-grain), var(--texture-lines), var(--frame);
+}
+html[data-theme='light'], html[data-theme='light'] body {
+  background:
+    radial-gradient(900px 260px at 0 0, rgba(138, 109, 69, 0.10), transparent 65%),
+    var(--texture-grain), var(--texture-lines), var(--frame);
+}
+/* a hairline of light along the top edge */
+body::before { content: ''; position: fixed; left: 0; right: 0; top: 0; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(220, 193, 141, 0.35) 12%, rgba(220, 193, 141, 0.08) 50%, transparent 85%); }
+
+/* ---- frame bars are see-through: one surface, not stacked strips */
+#titlebar, #toolbar, #bookmarks, #sidebar { background: transparent; }
+#toolbar { border-bottom: 0; padding: 0 10px 0 8px; gap: 8px; }
+#sidebar { border-right: 0; }
+
+/* ---- tabs: floating pills */
+#titlebar { align-items: center; padding-top: 4px; gap: 6px; }
+#logo { margin: 0 6px 0 2px; filter: drop-shadow(0 0 8px rgba(220, 193, 141, 0.35)); }
+#tablist { gap: 4px; align-items: center; }
+.tab, .tab.active {
+  height: 30px; border-radius: 10px; padding: 0 4px 0 10px; flex-basis: 200px; width: 200px;
+  background: transparent; box-shadow: none; color: var(--faint); border: 1px solid transparent;
+  transition: background .18s var(--ease), color .18s var(--ease), border-color .18s var(--ease), box-shadow .18s var(--ease);
+}
+.tab:hover:not(.active) { background: var(--capsule); color: var(--text); }
+.tab.active {
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.03));
+  border-color: rgba(220, 193, 141, 0.26);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+[data-theme='light'] .tab.active { background: rgba(255, 255, 255, 0.75); border-color: rgba(138, 109, 69, 0.3); box-shadow: 0 4px 14px rgba(36, 41, 54, 0.1); }
+.tab.active::before, .tab.private.active::before {
+  left: 50%; right: auto; top: auto; bottom: -1px; width: 16px; height: 2px; margin-left: -8px; border-radius: 2px;
+  background: var(--gold); box-shadow: 0 0 8px rgba(220, 193, 141, 0.7);
+}
+.tab.private.active::before { background: #9C8CF0; box-shadow: 0 0 8px rgba(156, 140, 240, 0.7); }
+.tab:not(.active) + .tab:not(.active)::after { display: none; }
+.tab img { width: 16px; height: 16px; border-radius: 5px; padding: 0; }
+.tab .dot { width: 7px; height: 7px; margin: 0 4.5px; }
+.tab .close { width: 20px; height: 20px; border-radius: 50%; font-size: 14px; line-height: 20px; opacity: 0; transition: opacity .15s, background .15s; }
+.tab:hover .close, .tab.active .close { opacity: 1; }
+#newtab { width: 28px; height: 28px; margin: 0 0 0 2px; border-radius: 50%; border: 1px solid var(--capsule-line); font-size: 17px; line-height: 1; display: grid; place-items: center; }
+#newtab:hover { background: var(--capsule); border-color: rgba(220, 193, 141, 0.35); color: var(--gold); }
+
+/* ---- toolbar: capsules */
+.cluster { display: flex; align-items: center; gap: 0; padding: 2px; border-radius: 13px; background: var(--capsule); border: 1px solid var(--capsule-line); flex: none; }
+.cluster button { width: 32px; height: 30px; display: grid; place-items: center; border-radius: 10px; color: var(--muted); transition: background .15s var(--ease), color .15s var(--ease); }
+.cluster button:hover:not(:disabled) { background: var(--capsule-hover); color: var(--text); }
+.cluster button:disabled { opacity: 0.3; cursor: default; }
+.cluster svg { width: 18px; height: 18px; stroke-width: 1.6; }
+.cluster.nav button + button { position: relative; }
+#field { margin: 0 2px; }
+#address {
+  height: 36px; border-radius: 18px; padding-left: 42px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.025));
+  border: 1px solid var(--capsule-line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+[data-theme='light'] #address { background: rgba(255, 255, 255, 0.7); }
+#address:focus { border-color: rgba(220, 193, 141, 0.6); box-shadow: 0 0 0 4px rgba(220, 193, 141, 0.10), 0 8px 24px rgba(0, 0, 0, 0.25); }
+#field .lens { left: 13px; top: 8px; width: 20px; height: 20px; color: var(--gold); stroke-width: 1.5; }
+#sec { top: 7px; left: 12px; }
+#zoom { background: var(--capsule); border: 1px solid var(--capsule-line); border-radius: 13px; padding: 2px; margin: 0; }
+#zoom button { height: 30px; border-radius: 10px; }
+#star.on { color: var(--gold); }
+#star.on svg { fill: var(--gold); stroke: var(--gold); }
+#ext-actions:not(:empty) { background: var(--capsule); border: 1px solid var(--capsule-line); border-radius: 13px; padding: 2px; }
+#ext-actions button { width: 32px; height: 30px; border-radius: 10px; }
+#private-badge, #work-badge { height: 30px; border-radius: 13px; }
+
+/* ---- the page sits on the frame as a card (its place comes from main.js) */
+#stage, #stage-panel { position: fixed; display: none; pointer-events: none; border-radius: 15px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 18px 50px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4); }
+#stage.on, #stage-panel.on { display: block; }
+[data-theme='light'] #stage, [data-theme='light'] #stage-panel { box-shadow: 0 0 0 1px rgba(36, 41, 54, 0.1), 0 14px 40px rgba(36, 41, 54, 0.14); }
+
+/* bars under the toolbar become floating strips too */
+#pwbar, #sitebar, #findbar { background: transparent; border-bottom: 0; }
+
+/* ---- sidebar: a rail of fine-line icons with a gold marker */
+#sidebar { padding-top: 6px; gap: 3px; }
+#sidebar button[data-page] { width: 50px; border-radius: 13px; color: var(--faint); padding: 8px 0 6px; }
+#sidebar button[data-page] svg { width: 20px; height: 20px; stroke-width: 1.5; }
+#sidebar button[data-page]:hover { background: var(--capsule); color: var(--text); }
+#sidebar button[data-page].active { background: var(--capsule-hover); color: var(--gold); box-shadow: inset 0 0 0 1px rgba(220, 193, 141, 0.22); }
+#sidebar button[data-page].active::before { content: ''; position: absolute; left: -7px; top: 50%; width: 3px; height: 18px; margin-top: -9px; border-radius: 3px;
+  background: var(--gold); box-shadow: 0 0 8px rgba(220, 193, 141, 0.6); }
+#sidebar .dotfill { fill: currentColor; stroke: none; }
+#sidebar .collapse { border-radius: 50%; }
+#sidebar .theme { width: 44px; height: 24px; border-radius: 12px; background: var(--capsule); border: 1px solid var(--capsule-line); }
+#sidebar .theme b { top: 2px; left: 2px; width: 18px; height: 18px; display: grid; place-items: center; background: var(--gold); color: #141B29; }
+[data-theme='light'] #sidebar .theme b { transform: translateX(20px); background: var(--gold); color: #fff; }
+#sidebar .theme b svg { width: 12px; height: 12px; stroke-width: 2; }
+#sidebar .theme .sun { display: none; }
+[data-theme='light'] #sidebar .theme .sun { display: block; }
+[data-theme='light'] #sidebar .theme .moon { display: none; }
+#sidebar .theme .moon { fill: currentColor; stroke: none; }
+body.compact #sidebar button[data-page] { width: 36px; }
+body.compact #sidebar button[data-page].active::before { left: -5px; }

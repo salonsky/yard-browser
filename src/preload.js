@@ -16,6 +16,7 @@ if (location.protocol === 'file:') {
     getState: () => call('state:get'),
     onState: (cb) => ipcRenderer.on('state', (_e, s) => cb(s)),
     onFocusAddress: (cb) => ipcRenderer.on('focus-address', (_e, text) => cb(text)),
+    onStage: (cb) => ipcRenderer.on('stage', (_e, s) => cb(s)),
     typeInAddress: (text) => call('address:type', text),
 
     newTab: () => call('tab:new'),

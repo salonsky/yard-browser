@@ -641,3 +641,13 @@ if (window.yardExtensions) {
   };
   window.yardExtensions.watch((s) => { if (s && Array.isArray(s.actions)) { extState = s; drawExtensions(); } });
 }
+
+// ---- The page card's outline and shadow, drawn on the frame behind it.
+window.yard.onStage((s) => {
+  const put = (el, r) => {
+    el.classList.toggle('on', !!r);
+    if (r) Object.assign(el.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+  };
+  put($('stage'), s && s.page);
+  put($('stage-panel'), s && s.panel);
+});
