@@ -1112,6 +1112,66 @@ async function localNews() {
   return newsLoading;
 }
 
+// Pictures for the headlines: from the feed, or else the picture the
+// article shows when shared (og:image). Yard downloads and shrinks each one
+// itself, so the start page only ever shows small local copies.
+const newsPics = new Map(); // article link -> data URL ('' = none)
+async function fetchLimited(url, maxBytes, accept) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await net.fetch(url, { signal: ctrl.signal, credentials: 'omit', headers: { accept } });
+    if (!res.ok || !res.body) return null;
+    const reader = res.body.getReader();
+    const parts = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      size += value.length;
+      if (size > maxBytes) { try { reader.cancel(); } catch (_) { /* done */ } break; }
+    }
+    return { type: res.headers.get('content-type') || '', buf: Buffer.concat(parts.map((p) => Buffer.from(p))), url: res.url || url };
+  } catch (_) { return null; } finally { clearTimeout(timer); }
+}
+async function newsPicture(item) {
+  if (newsPics.has(item.link)) return newsPics.get(item.link);
+  let src = item.image || '';
+  if (!src) {
+    const page = await fetchLimited(item.link, 500000, 'text/html');
+    if (page && /html/i.test(page.type)) src = peekLib.parse(page.buf.toString('utf8'), page.url).image;
+  }
+  let pic = '';
+  if (/^https:\/\//i.test(src)) {
+    const img = await fetchLimited(src, 4 * 1024 * 1024, 'image/jpeg,image/png,image/*');
+    if (img && /^image\//i.test(img.type) && img.buf.length <= 4 * 1024 * 1024) {
+      try {
+        let ni = nativeImage.createFromBuffer(img.buf);
+        if (!ni.isEmpty()) {
+          const { width, height } = ni.getSize();
+          if (width >= 120 && height >= 80) {
+            if (width > 520) ni = ni.resize({ width: 520, quality: 'good' });
+            pic = `data:image/jpeg;base64,${ni.toJPEG(78).toString('base64')}`;
+          }
+        } else if (/^image\/(webp|avif)/i.test(img.type) && img.buf.length <= 700000) {
+          // A format Yard can't shrink: use it as it is when it's small.
+          pic = `data:${img.type.split(';')[0].toLowerCase()};base64,${img.buf.toString('base64')}`;
+        }
+      } catch (_) { pic = ''; }
+    }
+  }
+  newsPics.set(item.link, pic);
+  if (newsPics.size > 60) newsPics.delete(newsPics.keys().next().value);
+  return pic;
+}
+async function newsPictures() {
+  const items = (newsCache.items || []).slice(0, 6);
+  const out = {};
+  await Promise.all(items.map(async (it) => { out[it.link] = await newsPicture(it); }));
+  return out;
+}
+
 // ------------------------------------------------------------ translate
 
 const TRANSLATE_TO = 'en';
@@ -2984,6 +3044,7 @@ function setupIpc() {
   handle('translate:run', () => { translatePage(); });
   handle('translate:original', () => { showOriginal(); });
   handle('news:get', () => localNews());
+  handle('news:pictures', () => newsPictures());
   handle('work:get', () => ({ on: workOn(), sites: workStore.data.sites.slice(), suggested: suggestedWorkSites() }));
   handle('work:start', (pin, sites) => {
     if (workOn()) return { ok: false, error: 'Work mode is already on.' };

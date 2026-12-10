@@ -107,20 +107,43 @@ async function loadNews(on) {
   newsShown = true;
   const list = $('news-list');
   list.textContent = '';
-  for (const it of items) {
+  const thumbs = new Map();
+  items.forEach((it, i) => {
     const li = document.createElement('li');
+    if (i === 0) li.className = 'lead';
     const a = document.createElement('a');
     a.href = it.link;
+    // The picture fills in when it arrives; until then a soft placeholder.
+    const pic = document.createElement('span');
+    pic.className = 'pic loading';
+    const initials = document.createElement('i');
+    initials.textContent = String(it.source || '').split(/\s+/).map((w) => w[0]).join('').slice(0, 3);
+    pic.appendChild(initials);
+    thumbs.set(it.link, pic);
+    const text = document.createElement('span');
+    text.className = 'txt';
     const b = document.createElement('b');
     b.textContent = it.title;
     const em = document.createElement('em');
     em.textContent = [it.source, ago(it.date)].filter(Boolean).join(' · ');
-    a.append(b, em);
+    text.append(b, em);
+    a.append(pic, text);
     li.appendChild(a);
     list.appendChild(li);
-  }
+  });
   $('news-src').textContent = 'Headlines link to the news sites';
   $('news').hidden = false;
+  const pics = await window.yard.getNewsPictures().catch(() => ({}));
+  for (const [link, el] of thumbs) {
+    el.classList.remove('loading');
+    const src = pics && pics[link];
+    if (!src || !/^data:image\//.test(src)) { el.classList.add('none'); continue; }
+    const img = new Image();
+    img.alt = '';
+    img.onload = () => el.classList.add('ready');
+    img.src = src;
+    el.appendChild(img);
+  }
 }
 
 window.yard.getSettings().then(apply);

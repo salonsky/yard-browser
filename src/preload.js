@@ -75,6 +75,7 @@ if (location.protocol === 'file:') {
     newPrivateTab: () => call('tab:private'),
     print: () => call('print'),
     getNews: () => call('news:get'),
+    getNewsPictures: () => call('news:pictures'),
     getWorkMode: () => call('work:get'),
     startWorkMode: (pin, sites) => call('work:start', pin, sites),
     stopWorkMode: (pin) => call('work:stop', pin),
