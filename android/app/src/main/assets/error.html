@@ -6,8 +6,8 @@
 <title>Page couldn't open</title>
 <style>
   :root { --bg:#090C12; --card:#141B29; --line:#2B3442; --text:#F5F4F0; --muted:#B5BFCE; --gold:#DCC18D; }
-  body.light { --bg:#F3EFE6; --card:#FFFFFF; --line:#DCD4C4; --text:#141B29; --muted:#5B6576; --gold:#A07C43; }
-  html, body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, sans-serif; }
+  .light { --bg:#F3EFE6; --card:#FFFFFF; --line:#DCD4C4; --text:#141B29; --muted:#5B6576; --gold:#A07C43; }
+  html, body { margin:0; min-height:100%; background:var(--bg); color:var(--text); font-family: system-ui, sans-serif; }
   main { max-width: 520px; margin: 0 auto; padding: 64px 24px; text-align: center; }
   .mark { width: 64px; height: 64px; border-radius: 22px; background:#141A28; border:1px solid rgba(217,183,124,.3); display:inline-flex; align-items:center; justify-content:center; }
   h1 { font-size: 22px; font-weight: 500; margin: 22px 0 10px; }
@@ -27,7 +27,7 @@
 <script>
   // In an error page, location is the site that failed; documentURI is this page.
   const q = new URL(document.documentURI).searchParams;
-  if (q.get('dark') === '0') document.body.classList.add('light');
+  if (q.get('dark') === '0') document.documentElement.classList.add('light');
   document.getElementById('t').textContent = q.get('title') || "This page couldn't open";
   document.getElementById('m').textContent = q.get('msg') || '';
   const url = q.get('url') || '';
