@@ -25,7 +25,8 @@
   <button id="r" hidden>Try again</button>
 </main>
 <script>
-  const q = new URLSearchParams(location.search);
+  // In an error page, location is the site that failed; documentURI is this page.
+  const q = new URL(document.documentURI).searchParams;
   if (q.get('dark') === '0') document.body.classList.add('light');
   document.getElementById('t').textContent = q.get('title') || "This page couldn't open";
   document.getElementById('m').textContent = q.get('msg') || '';

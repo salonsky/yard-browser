@@ -83,6 +83,8 @@ sleep 12
 shot 12-site-not-found
 adb shell input keyevent KEYCODE_BACK
 sleep 3
+adb shell am start -W -n $ACT
+sleep 4
 
 tap "Menu"
 sleep 2
