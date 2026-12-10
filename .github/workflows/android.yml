@@ -93,6 +93,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: yard-android
@@ -113,23 +114,15 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            mkdir -p shots
-            adb install -r out/Yard-Android-test-x86_64.apk
-            adb shell am start -W -n com.yardbrowser.android.test/com.yardbrowser.android.MainActivity
-            sleep 30
-            adb exec-out screencap -p > shots/1-start-page.png
-            adb shell am start -W -a android.intent.action.VIEW -d https://example.com/ com.yardbrowser.android.test
-            sleep 25
-            adb exec-out screencap -p > shots/2-website.png
-            adb shell input keyevent KEYCODE_BACK
-            sleep 4
-            adb exec-out screencap -p > shots/3-after-back.png
-            adb shell am start -W -n com.yardbrowser.android.test/com.yardbrowser.android.MainActivity
-            sleep 4
-            adb logcat -d > shots/logcat.txt
-            adb shell pidof com.yardbrowser.android.test > shots/pid.txt || echo "Yard is not running (it may have crashed)" > shots/pid.txt
-            cat shots/pid.txt
+          script: sh android/ci/smoke.sh
+
+      - name: Save the screenshots on the ci-android-shots branch
+        if: always()
+        run: |
+          cd shots
+          git init -q && git checkout -q -b ci-android-shots
+          git add . && git -c user.name="Yard CI" -c user.email="ci@yardbrowser.com" commit -qm "Emulator screenshots for $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" ci-android-shots
 
       - uses: actions/upload-artifact@v4
         if: always()
