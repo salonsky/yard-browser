@@ -36,18 +36,52 @@ function headersFor(provider, key) {
   return { 'x-goog-api-key': key, 'content-type': 'application/json' };
 }
 
-// A plain-language message for the person, from an HTTP failure.
-function explain(status, body) {
-  let detail = '';
-  try {
-    const j = JSON.parse(body);
-    detail = (j.error && (j.error.message || j.error.type)) || j.message || '';
-  } catch (_) { detail = ''; }
-  if (status === 401 || status === 403) return 'The AI key was not accepted. Check it in Settings → AI.';
-  if (status === 429) return 'The AI service says you have hit a limit or run out of credit. Wait a little or check your account.';
-  if (status === 404) return 'That AI model was not found. Pick another model in Settings → AI.';
-  if (status >= 500) return 'The AI service is having trouble right now. Try again in a minute.';
-  return `The AI service refused the request${detail ? `: ${String(detail).slice(0, 200)}` : '.'}`;
+// What went wrong, from an error the AI service sent: { code, message }.
+function errorParts(body) {
+  let j = body;
+  if (typeof body === 'string') { try { j = JSON.parse(body); } catch (_) { return { code: '', message: String(body || '').slice(0, 300) }; } }
+  if (!j || typeof j !== 'object') return { code: '', message: '' };
+  const e = (j.response && j.response.error) || (j.error && typeof j.error === 'object' ? j.error : null) || j;
+  return {
+    code: String(e.code || e.type || e.status || (typeof j.error === 'string' ? j.error : '') || '').toLowerCase(),
+    message: String(e.message || (typeof j.error === 'string' ? j.error : '') || j.message || ''),
+  };
+}
+
+// A plain-language message for the person, and a status that says what
+// kind of failure it was (5xx = the service's own trouble; worth a retry).
+function classify(status, body) {
+  const { code, message } = errorParts(body);
+  const m = `${code} ${message}`.toLowerCase();
+  if (/insufficient_quota|billing|credit|quota exceeded|exceeded your current quota|payment/.test(m)) {
+    return { status: 429, text: 'Your AI account has no API credit left. API use is paid separately from a ChatGPT Plus, Claude Pro or Gemini subscription: add credit on the provider’s website (for ChatGPT: platform.openai.com → Billing), then try again.' };
+  }
+  if (/organi[sz]ation (must be|is not|needs to be) verified|verify (your )?organi[sz]ation/.test(m)) {
+    return { status: 400, text: 'OpenAI asks you to verify your organization before this model can be used this way. Pick another model in Settings → AI (gpt-4.1-mini works without it), or verify at platform.openai.com → Settings → Organization.' };
+  }
+  if (/web_search|web search|tool.*not supported|not supported.*tool|hosted tool/.test(m) && /support|enabled|allowed|available/.test(m)) {
+    return { status: 400, text: 'This AI model can’t search the web, so Yard Answer can’t use it. Pick another model in Settings → AI.' };
+  }
+  if (/invalid_api_key|incorrect api key|api key not valid|authentication|unauthori[sz]ed|permission/.test(m) || status === 401 || status === 403) {
+    return { status: 401, text: 'The AI key was not accepted. Check it in Settings → AI.' };
+  }
+  if (/model_not_found|does not exist|not found|no such model|deprecated/.test(m) || status === 404) {
+    return { status: 404, text: 'That AI model isn’t available to your account. Pick another model in Settings → AI.' };
+  }
+  if (/rate_limit|rate limit|too many requests|resource_exhausted/.test(m) || status === 429) {
+    return { status: 429, text: 'The AI service says you’re asking too fast or hit a usage limit. Wait a minute and try again.' };
+  }
+  if (status >= 500 || /server_error|internal|overloaded|unavailable|timeout|try again/.test(m) || (!code && !message)) {
+    return { status: 503, text: 'The AI service is having trouble right now. Try again in a minute.' };
+  }
+  return { status: status && status < 500 ? status : 400, text: `The AI service couldn’t answer: ${message.slice(0, 220) || code}` };
+}
+function explain(status, body) { return classify(status, body).text; }
+function aiError(status, body) {
+  const c = classify(status, body);
+  const err = new AiError(c.text, c.status);
+  err.detail = errorParts(body);
+  return err;
 }
 
 function preferModel(provider, ids) {
@@ -69,7 +103,7 @@ async function listModels(provider, key, fetchFn, base = PROVIDERS[provider].bas
   if (provider === 'gemini') url = `${base}/v1beta/models?pageSize=200`;
   const res = await fetchFn(url, { headers: headersFor(provider, key) });
   const body = await res.text();
-  if (!res.ok) throw new AiError(explain(res.status, body), res.status);
+  if (!res.ok) throw aiError(res.status, body);
   const json = JSON.parse(body);
   let ids = [];
   if (provider === 'gemini') {
@@ -130,7 +164,7 @@ async function streamChat({
   const res = await fetchFn(url, {
     method: 'POST', headers: headersFor(provider, key), body: JSON.stringify(payload), signal,
   });
-  if (!res.ok) throw new AiError(explain(res.status, await res.text()), res.status);
+  if (!res.ok) throw aiError(res.status, await res.text());
   let total = '';
   await readSse(res.body, (data) => {
     if (data === '[DONE]') return;
@@ -139,7 +173,7 @@ async function streamChat({
     let text = '';
     if (provider === 'anthropic') {
       if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') text = j.delta.text || '';
-      if (j.type === 'error') throw new AiError(explain(500, JSON.stringify(j)), 500);
+      if (j.type === 'error') throw aiError(0, j);
     } else if (provider === 'openai') {
       const c = j.choices && j.choices[0];
       text = (c && c.delta && c.delta.content) || '';
@@ -191,7 +225,7 @@ async function streamSearchAnswer({
   const res = await fetchFn(url, {
     method: 'POST', headers: headersFor(provider, key), body: JSON.stringify(payload), signal,
   });
-  if (!res.ok) throw new AiError(explain(res.status, await res.text()), res.status);
+  if (!res.ok) throw aiError(res.status, await res.text());
 
   const blocks = new Map(); // anthropic: index -> { type, json, cites: [] }
   let sawText = false;
@@ -201,7 +235,7 @@ async function streamSearchAnswer({
     let j;
     try { j = JSON.parse(data); } catch (_) { return; }
     if (provider === 'anthropic') {
-      if (j.type === 'error') throw new AiError(explain(500, JSON.stringify(j)), 500);
+      if (j.type === 'error') throw aiError(0, j);
       if (j.type === 'content_block_start') {
         const b = j.content_block || {};
         blocks.set(j.index, { type: b.type, json: '', cites: [] });
@@ -235,7 +269,7 @@ async function streamSearchAnswer({
       }
     } else if (provider === 'openai') {
       if (j.type === 'error' || j.type === 'response.failed') {
-        throw new AiError(explain(500, JSON.stringify(j.error || (j.response && j.response.error) || j)), 500);
+        throw aiError(0, j);
       }
       if (j.type === 'response.web_search_call.in_progress' || j.type === 'response.web_search_call.searching') {
         onEvent({ type: 'step', stage: 'searching' });
@@ -299,5 +333,5 @@ function systemPrompt(aboutBusiness, country) {
 }
 
 module.exports = {
-  PROVIDERS, AiError, listModels, streamChat, streamSearchAnswer, answerPrompt, systemPrompt, preferModel, readSse,
+  PROVIDERS, AiError, classify, listModels, streamChat, streamSearchAnswer, answerPrompt, systemPrompt, preferModel, readSse,
 };

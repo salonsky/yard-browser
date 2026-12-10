@@ -2207,8 +2207,8 @@ async function runAnswer(query, earlier) {
   const controller = new AbortController();
   answerRun = { id, controller };
   send({ type: 'start', provider: ai.PROVIDERS[d.provider].name.replace(/ \(.*\)$/, '') });
-  try {
-    await ai.streamSearchAnswer({
+  let wrote = false;
+  const ask = () => ai.streamSearchAnswer({
       provider: d.provider, key, model, system: ai.answerPrompt(d.about, here()),
       question: earlier
         ? `Earlier I searched: ${earlier.question}\nYour answer was:\n${earlier.answer}\n\nMy follow-up question: ${query}`
@@ -2220,9 +2220,21 @@ async function runAnswer(query, earlier) {
           if (e.type === 'cite' && !keep(e)) return;
           if (e.type === 'sources') e = { ...e, list: e.list.filter(keep).slice(0, 8) };
         }
+        if (e.type === 'text') wrote = true;
         send(e);
       },
     });
+  try {
+    try {
+      await ask();
+    } catch (err) {
+      // The AI service's own hiccup before any words came: try once more.
+      if (controller.signal.aborted || wrote || !(err instanceof ai.AiError) || err.status < 500) throw err;
+      send({ type: 'step', stage: 'searching', retry: true });
+      await new Promise((r) => setTimeout(r, 1500));
+      if (controller.signal.aborted) throw err;
+      await ask();
+    }
     send({ type: 'done' });
   } catch (err) {
     if (!controller.signal.aborted) {
