@@ -101,7 +101,17 @@ main { flex: 1; display: flex; flex-direction: column; align-items: center; just
 .news { margin: 26px auto 0; max-width: 620px; padding: 14px 18px 10px; border-radius: 16px; background: rgba(11, 14, 22, 0.6);
   border: 1px solid rgba(246, 243, 235, 0.08); backdrop-filter: blur(14px); text-align: left; }
 .news[hidden] { display: none; }
-.news-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.news-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.news-head span { flex: 1; }
+.news-refresh { display: grid; place-items: center; width: 30px; height: 30px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 15px;
+  background: transparent; color: rgba(217, 183, 124, 0.85); cursor: pointer; }
+.news-refresh:hover { background: rgba(217, 183, 124, 0.12); color: #E6C893; }
+.news-refresh:focus-visible { outline: 2px solid rgba(217, 183, 124, 0.7); outline-offset: 1px; }
+.news-refresh svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.news-refresh.busy svg { animation: news-spin .9s linear infinite; }
+.news-refresh:disabled { cursor: default; }
+@keyframes news-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .news-refresh.busy svg { animation: none; opacity: .5; } }
 .news-head span { color: rgba(217, 183, 124, 0.9); font: 600 10.5px var(--font-display); letter-spacing: .14em; text-transform: uppercase; }
 .news-head small { color: rgba(246, 243, 235, 0.4); font-size: 11px; }
 .news ul { list-style: none; margin: 0; padding: 0; }

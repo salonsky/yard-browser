@@ -54,7 +54,8 @@
       <button id="welcome-x" class="x" title="No thanks" aria-label="No thanks">&times;</button>
     </section>
     <section id="news" class="news" hidden aria-label="Local news">
-      <div class="news-head"><span>Local news</span><small id="news-src"></small></div>
+      <div class="news-head"><span>Local news</span><small id="news-src" aria-live="polite"></small>
+        <button id="news-refresh" class="news-refresh" type="button" aria-label="Refresh the news" title="Refresh the news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12.5A7 7 0 1 1 16.9 7"/><path d="M17.5 3.5V7.5h-4"/></svg></button></div>
       <ul id="news-list"></ul>
     </section>
   </main>

@@ -130,8 +130,8 @@ function drawNews(items, pics) {
     li.appendChild(a);
     list.appendChild(li);
   });
-  $('news-src').textContent = 'Headlines link to the news sites';
   $('news').hidden = false;
+  showUpdated();
   return waiting;
 }
 function showPic(el, src, instant) {
@@ -152,16 +152,50 @@ async function fillPictures(waiting) {
     else { el.classList.remove('loading'); el.classList.add('none'); }
   }
 }
-async function freshNews() {
-  const r = await window.yard.getNews().catch(() => null);
+// "Updated 5 min ago" beside the Refresh button, kept current.
+let newsAt = 0;
+function showUpdated(note) {
+  const el = $('news-src');
+  if (note) { el.textContent = note; return; }
+  if (!newsAt) { el.textContent = 'Headlines link to the news sites'; return; }
+  const min = Math.floor((Date.now() - newsAt) / 60000);
+  el.textContent = min < 1 ? 'Updated just now' : min < 60 ? `Updated ${min} min ago` : `Updated ${Math.floor(min / 60)} h ago`;
+}
+setInterval(() => { if (newsOn) showUpdated(); }, 60 * 1000);
+
+async function freshNews(force) {
+  const r = await window.yard.getNews(force === true).catch(() => null);
   const items = (r && r.items) || [];
-  if (!newsOn || !items.length) return;
+  if (!newsOn) return 'off';
+  if (!items.length) return 'failed';
+  if (r.at) newsAt = r.at;
   const key = items.map((x) => x.link).join('|');
-  if (key === newsKey) return;
+  if (key === newsKey) { showUpdated(); return 'same'; }
   newsKey = key;
   const saved = await window.yard.getSavedNews().catch(() => null);
   fillPictures(drawNews(items, (saved && saved.pics) || {}));
+  return 'new';
 }
+
+// The Refresh button: fetch the headlines again now.
+$('news-refresh').addEventListener('click', async () => {
+  const b = $('news-refresh');
+  if (b.disabled) return;
+  b.disabled = true;
+  b.classList.add('busy');
+  showUpdated('Checking for new stories…');
+  const result = await freshNews(true);
+  b.classList.remove('busy');
+  b.disabled = false;
+  if (result === 'failed') showUpdated("Couldn't reach the news sites. Check your connection.");
+  else if (result === 'same') { showUpdated('No new stories yet'); setTimeout(() => showUpdated(), 4000); }
+  else showUpdated();
+});
+
+// Coming back to a start page left open for a while: get fresh headlines.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && newsOn && newsAt && Date.now() - newsAt > 15 * 60 * 1000) freshNews();
+});
 async function loadNews(on) {
   newsOn = !!on;
   if (!on) { $('news').hidden = true; clearInterval(newsTimer); newsTimer = null; newsKey = ''; return; }
@@ -170,6 +204,7 @@ async function loadNews(on) {
   const saved = await window.yard.getSavedNews().catch(() => null);
   if (saved && saved.items && saved.items.length) {
     newsKey = saved.items.map((x) => x.link).join('|');
+    newsAt = saved.at || 0;
     fillPictures(drawNews(saved.items, saved.pics || {}));
   }
   // 2. fresh headlines, and again every 15 minutes while this page is open

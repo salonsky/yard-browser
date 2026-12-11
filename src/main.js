@@ -1136,26 +1136,31 @@ function saveNews() {
   newsStore.save();
 }
 let newsLoading = null;
-async function fetchFeed(src) {
+async function fetchFeed(src, force) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const res = await net.fetch(src.url, { signal: ctrl.signal });
+    // A refresh the person asked for checks with the news site, never a stored copy.
+    const res = await net.fetch(src.url, { signal: ctrl.signal, ...(force ? { cache: 'no-cache' } : {}) });
     if (!res.ok) return { source: src.name, items: [] };
     const text = (await res.text()).slice(0, 2 * 1024 * 1024);
     return { source: src.name, items: news.parseFeed(text) };
   } catch (_) { return { source: src.name, items: [] }; } finally { clearTimeout(timer); }
 }
-async function localNews() {
+// force: the person pressed Refresh. Headlines are fetched again unless
+// they were fetched in the last 30 seconds (so the news sites aren't
+// hammered by repeated clicks).
+async function localNews(force) {
   if (!getSettings().localNews) return { items: [], off: true };
   const p = here();
   if (!p.news.length) return { items: [], none: true, country: p.name };
-  if (newsCache.country === p.code && Date.now() - newsCache.at < 15 * 60 * 1000 && newsCache.items.length) return newsCache;
+  const maxAge = force ? 30 * 1000 : 15 * 60 * 1000;
+  if (newsCache.country === p.code && Date.now() - newsCache.at < maxAge && newsCache.items.length) return newsCache;
   if (!newsLoading) {
-    newsLoading = Promise.all(p.news.map(fetchFeed)).then((lists) => {
+    newsLoading = Promise.all(p.news.map((src) => fetchFeed(src, force))).then((lists) => {
       const items = news.merge(lists);
       if (items.length) { newsCache = { at: Date.now(), items, country: p.code }; saveNews(); }
-      return items.length ? newsCache : { items: [], at: Date.now() };
+      return items.length ? newsCache : { items: [], at: Date.now(), failed: true };
     }).finally(() => { newsLoading = null; });
   }
   return newsLoading;
@@ -3146,7 +3151,7 @@ function setupIpc() {
   handle('ext:store', () => { createTab(extensionsLib.STORE_URL); });
   handle('translate:run', () => { translatePage(); });
   handle('translate:original', () => { showOriginal(); });
-  handle('news:get', () => localNews());
+  handle('news:get', (force) => localNews(force === true));
   handle('news:pictures', () => newsPictures());
   handle('news:saved', () => savedNews());
   handle('work:get', () => ({ on: workOn(), sites: workStore.data.sites.slice(), suggested: suggestedWorkSites() }));
