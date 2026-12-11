@@ -1,9 +1,13 @@
 package com.yardbrowser.android
 
 import android.annotation.SuppressLint
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.HorizontalScrollView
@@ -13,7 +17,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Calendar
 
-/** Yard's start page: search, your sites, bank shortcuts, weather and local news. */
+/**
+ * Yard's home dashboard: a greeting, Yard Search, your quick-access sites,
+ * weather, money and services for your country, and the local brief.
+ * Each section can be turned off in Settings › Start page.
+ */
 @SuppressLint("ViewConstructor")
 class StartPage(private val act: MainActivity, private val private: Boolean) : ScrollView(act) {
     private val pal = act.pal
@@ -24,7 +32,8 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
     private val moneyBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
     private val weatherBox = FrameLayout(act)
     private val newsBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-    private val newsHead = LinearLayout(act)
+    private val newsHead = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+    private val countryLine = TextView(act)
     private var newsAt = 0L
     private var newsCountry = ""
     private var loadingNews = false
@@ -34,129 +43,241 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
     init {
         setBackgroundColor(pal.bg)
         isFillViewport = true
-        val side = act.dp(18)
-        body.setPadding(side, act.dp(28), side, act.dp(28))
+        val side = act.dp(20)
+        body.setPadding(side, act.dp(14), side, act.dp(28))
         addView(body, flp(MATCH, WRAP))
         if (private) buildPrivate() else build()
     }
 
-    private fun heading(text: String, action: String? = null, onAction: (() -> Unit)? = null): View {
-        val r = act.row(act.label(text.uppercase(), pal, 12f, pal.faint, bold = true).apply { letterSpacing = 0.12f; layoutParams = lp(0, WRAP, 1f) })
-        if (action != null) r.addView(act.label(action, pal, 13f, pal.gold).apply {
-            setPadding(act.dp(10), act.dp(6), act.dp(4), act.dp(6))
-            setOnClickListener { onAction?.invoke() }
-        })
-        r.layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(26); bottomMargin = act.dp(10) }
-        return r
-    }
-
-    private fun searchCapsule(hint: String): View {
-        val cap = act.row(
-            act.icon(R.drawable.ic_search, pal, pal.gold, 22).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = act.dp(12) },
-            act.label(hint, pal, 16f, pal.faint).apply { layoutParams = lp(0, WRAP, 1f) },
-        )
-        cap.setPadding(act.dp(18), 0, act.dp(18), 0)
-        cap.background = ripple(act, pal, round(pal.surface, act.dp(28).toFloat(), act.dp(1), pal.line), act.dp(28).toFloat())
-        cap.layoutParams = lp(MATCH, act.dp(56)).apply { topMargin = act.dp(22) }
-        cap.contentDescription = hint
-        cap.setOnClickListener { act.focusAddress() }
-        return cap
-    }
-
-    private fun mark(): View = ImageView(act).apply {
-        setImageResource(R.drawable.ic_launcher_foreground)
-        background = round(0xFF141A28.toInt(), act.dp(22).toFloat(), act.dp(1), 0x47D9B77C)
-        layoutParams = lp(act.dp(64), act.dp(64)).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        contentDescription = "Yard"
-    }
-
     private fun greeting(): String {
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return when { h < 12 -> "Good morning"; h < 17 -> "Good afternoon"; else -> "Good evening" }
+        return when { h < 12 -> "Good morning."; h < 17 -> "Good afternoon."; else -> "Good evening." }
+    }
+
+    /** The navy card with soft gold rings: Yard Search's front door. */
+    private inner class Rings : View(act) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = act.dp(1).toFloat() }
+        override fun onDraw(c: Canvas) {
+            val cx = width - act.dp(40).toFloat(); val cy = act.dp(4).toFloat()
+            listOf(110 to 0x30, 128 to 0x16, 148 to 0x10, 168 to 0x0B).forEach { (r, a) ->
+                p.color = (a shl 24) or 0xCBB27D
+                c.drawCircle(cx, cy, act.dp(r).toFloat(), p)
+            }
+        }
+    }
+
+    private fun hero(): View {
+        val card = FrameLayout(act)
+        card.background = round(pal.navy, act.dp(23).toFloat())
+        card.clipToOutline = true
+        card.addView(Rings(), flp(MATCH, MATCH))
+        val search = act.row(
+            act.icon(R.drawable.ic_search, pal, pal.onNavyGold, 18).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = act.dp(10) },
+            act.label("Search, ask or explore", pal, 14f, 0xFFE0D9CB.toInt()).apply { layoutParams = lp(0, WRAP, 1f) },
+            act.icon(R.drawable.ic_arrow, pal, pal.onNavyGold, 16),
+        ).apply {
+            setPadding(act.dp(14), 0, act.dp(14), 0)
+            background = ripple(act, pal, round(0x1AFFFFFF, act.dp(14).toFloat(), act.dp(1), 0x3DFFFFFF), act.dp(14).toFloat())
+            contentDescription = "Search, ask or explore"
+            setOnClickListener { act.openSearch("") }
+        }
+        val inner = act.column(
+            act.eyebrow("✧   Yard Search", pal.onNavyGold),
+            act.label("What are you\ncurious about?", pal, 23f, pal.onNavy, lines = 2).apply {
+                setLineSpacing(0f, 1.08f); layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(10); bottomMargin = act.dp(16) }
+            },
+            search.apply { layoutParams = lp(MATCH, act.dp(48)) },
+        )
+        inner.setPadding(act.dp(18), act.dp(18), act.dp(18), act.dp(18))
+        card.addView(inner, flp(MATCH, WRAP))
+        card.elevation = act.dp(3).toFloat()
+        return card
     }
 
     private fun build() {
-        body.addView(mark())
-        body.addView(act.label(greeting(), pal, 24f, pal.text).apply {
-            gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(14) }
-        })
-        body.addView(searchCapsule("Search or type an address"))
-        body.addView(tiles, lp(MATCH, WRAP).apply { topMargin = act.dp(22) })
-        moneyBox.addView(heading("Money"))
+        val c = YardData.country(app.prefs.country)
+        countryLine.apply {
+            text = "YARD / ${c.name.uppercase()}"
+            setTextColor(pal.accent); textSize = 10f; letterSpacing = 0.15f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+        val head = act.row(
+            act.brandmark(pal).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = act.dp(12) },
+            act.column(
+                countryLine,
+                act.label(greeting(), pal, 25f, pal.text, bold = true).apply { letterSpacing = -0.02f },
+                act.label("Make the web yours.", pal, 13f, pal.muted),
+            ),
+        )
+        body.addView(head, lp(MATCH, WRAP).apply { topMargin = act.dp(4); bottomMargin = act.dp(18) })
+        body.addView(hero(), lp(MATCH, WRAP))
+        body.addView(act.sectionHead("Quick access", pal, "Edit") { editTiles() })
+        body.addView(tiles, lp(MATCH, WRAP))
+        body.addView(weatherBox, lp(MATCH, WRAP).apply { topMargin = act.dp(20) })
+        moneyBox.addView(act.sectionHead("Money & services", pal))
         moneyBox.addView(HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(money) })
         body.addView(moneyBox)
-        body.addView(weatherBox, lp(MATCH, WRAP).apply { topMargin = act.dp(24) })
-        newsHead.addView(heading("Local news", "Refresh") { refreshNews(force = true) }, lp(MATCH, WRAP))
+        newsHead.addView(act.sectionHead("Local brief", pal, "Refresh") { refreshNews(force = true) })
         body.addView(newsHead, lp(MATCH, WRAP))
         body.addView(newsBox, lp(MATCH, WRAP))
-        body.addView(act.label("Yard Browser · made for the Caribbean", pal, 12f, pal.faint).apply {
-            gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(30) }
+        body.addView(act.label("Yard Browser · made for the Caribbean", pal, 12f, pal.muted).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(28) }
         })
+    }
+
+    private fun privCard(icon: Int, text: String): View = act.row(
+        act.icon(icon, pal, pal.accent, 20).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = act.dp(12) },
+        act.label(text, pal, 14f, pal.text, lines = 0).apply { layoutParams = lp(0, WRAP, 1f) },
+    ).apply {
+        setPadding(act.dp(16), act.dp(14), act.dp(16), act.dp(14))
+        background = round(pal.surface, act.dp(18).toFloat(), act.dp(1), pal.line)
+        layoutParams = lp(MATCH, WRAP).apply { bottomMargin = act.dp(10) }
     }
 
     private fun buildPrivate() {
         body.addView(ImageView(act).apply {
-            setImageResource(R.drawable.ic_private); imageTintList = android.content.res.ColorStateList.valueOf(pal.privateTint)
-            layoutParams = lp(act.dp(56), act.dp(56)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = act.dp(30) }
+            setImageResource(R.drawable.ic_private); imageTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+            background = round(pal.soft, act.dp(27).toFloat(), act.dp(1), 0x4DA58CF4)
+            val p = act.dp(19); setPadding(p, p, p, p)
+            layoutParams = lp(act.dp(82), act.dp(82)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = act.dp(30) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
-        body.addView(act.label("Private tab", pal, 24f, pal.text).apply {
-            gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(12) }
+        body.addView(act.eyebrow("Yard / Private space", pal.accent).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(18) }
         })
-        body.addView(act.label(
-            "Yard won't keep the pages you visit, what you search, or cookies from this tab once you close it. " +
-                "Downloads and bookmarks you make are kept. Your internet provider, school or work can still see the sites you visit.",
-            pal, 14f, pal.muted, lines = 0,
-        ).apply { gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(10) }; setLineSpacing(0f, 1.25f) })
-        body.addView(searchCapsule("Search privately"))
+        body.addView(act.label("Browse privately.", pal, 30f, pal.text, bold = true).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(6) }
+        })
+        body.addView(act.label("A separate space for the things you'd rather not keep in your everyday browsing.", pal, 14f, pal.muted, lines = 0).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; setLineSpacing(0f, 1.25f)
+            layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(8); bottomMargin = act.dp(22) }
+        })
+        body.addView(privCard(R.drawable.ic_history, "Pages, searches and cookies from private tabs are removed when you close them. Downloads and bookmarks you make are kept."))
+        body.addView(privCard(R.drawable.ic_spark, "No history, personal suggestions or search suggestions are used here."))
+        body.addView(privCard(R.drawable.ic_shield, "Private doesn't make you invisible: websites, your internet provider, school or work can still see what you visit."))
+        body.addView(act.label("Start a private search", pal, 15f, pal.onPrimary, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = ripple(act, pal, round(pal.primary, act.dp(15).toFloat()), act.dp(15).toFloat())
+            layoutParams = lp(MATCH, act.dp(52)).apply { topMargin = act.dp(8) }
+            contentDescription = "Start a private search"
+            setOnClickListener { act.openSearch("") }
+        })
+        body.addView(act.label("Return to normal browsing", pal, 14f, pal.muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, act.dp(14), 0, act.dp(14))
+            setOnClickListener { act.backToNormal() }
+        }, lp(MATCH, WRAP))
     }
 
     /** Called each time the start page is shown. */
     fun refresh() {
         if (private) return
+        countryLine.text = "YARD / ${YardData.country(app.prefs.country).name.uppercase()}"
         drawTiles()
         drawMoney()
         refreshWeather()
         refreshNews(force = false)
     }
 
-    // ---- your sites
+    // ---- quick access
 
-    private fun drawTiles() {
-        tiles.removeAllViews()
+    private fun tileSites(): List<Pair<String, String>> {
         val c = YardData.country(app.prefs.country)
         val defaults = mutableListOf(
             "https://www.youtube.com/" to "YouTube", "https://web.whatsapp.com/" to "WhatsApp",
             "https://www.facebook.com/" to "Facebook", "https://mail.google.com/" to "Gmail",
         )
-        c.news.firstOrNull()?.let { n -> runCatching { defaults.add("https://" + hostOf(n.url) + "/" to n.name) } }
+        c.news.firstOrNull()?.let { n -> defaults.add("https://" + hostOf(n.url) + "/" to n.name) }
         val top = app.history.top(8).map { it.url to (it.title.ifBlank { hostOf(it.url) }) }
+        val hidden = app.prefs.hiddenSites
         val seen = HashSet<String>()
-        val list = (top + defaults).filter { seen.add(hostOf(it.first).removePrefix("www.").removePrefix("m.")) }.take(8)
-        val w = (resources.displayMetrics.widthPixels - act.dp(36)) / 4
-        list.forEach { (url, name) -> tiles.addView(tile(url, name, w)) }
+        fun key(u: String) = hostOf(u).removePrefix("www.").removePrefix("m.")
+        return (app.prefs.pins + top + defaults).filter { key(it.first) !in hidden && seen.add(key(it.first)) }.take(7)
     }
 
-    private fun tile(url: String, name: String, w: Int): View {
-        val host = hostOf(url).removePrefix("www.").removePrefix("m.")
-        val letter = (host.firstOrNull() ?: '?').uppercaseChar().toString()
-        val circle = TextView(act).apply {
-            text = letter; gravity = Gravity.CENTER; setTextColor(pal.gold); textSize = 20f
-            background = round(pal.surface, act.dp(18).toFloat(), act.dp(1), pal.line)
-            layoutParams = LinearLayout.LayoutParams(act.dp(54), act.dp(54)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+    private fun drawTiles() {
+        tiles.removeAllViews()
+        val w = (resources.displayMetrics.widthPixels - act.dp(40)) / 4
+        tileSites().forEach { (url, name) -> tiles.addView(tile(url, name, w)) }
+        tiles.addView(tile(null, "Add", w))
+    }
+
+    private fun tile(url: String?, name: String, w: Int): View {
+        val host = url?.let { hostOf(it).removePrefix("www.").removePrefix("m.") } ?: ""
+        val letter = if (url == null) "+" else (host.firstOrNull() ?: '?').uppercaseChar().toString()
+        val box = TextView(act).apply {
+            text = letter; gravity = Gravity.CENTER; setTextColor(pal.accent); textSize = 19f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            background = round(pal.surface, act.dp(15).toFloat(), act.dp(1), pal.line)
+            elevation = act.dp(1).toFloat()
+            layoutParams = LinearLayout.LayoutParams(act.dp(50), act.dp(50)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         }
-        val short = name.split(" - ", " | ", " – ").first().trim().take(18)
-        val t = act.column(circle, act.label(short, pal, 12f, pal.muted).apply {
+        val short = name.split(" - ", " | ", " – ").first().trim().take(16)
+        val t = act.column(box, act.label(short, pal, 11f, pal.muted).apply {
             gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(6) }
         })
         t.setPadding(0, act.dp(6), 0, act.dp(8))
         t.background = ripple(act, pal)
         t.layoutParams = GridLayout.LayoutParams().apply { width = w }
-        t.contentDescription = short
-        t.setOnClickListener { act.open(url) }
+        t.contentDescription = if (url == null) "Add a site to Quick access" else short
+        t.setOnClickListener { if (url == null) addTile() else act.open(url) }
+        if (url != null) t.setOnLongClickListener { removeTile(url, short); true }
         return t
     }
 
-    // ---- bank shortcuts
+    private fun addTile() {
+        fun field(hint: String, type: Int) = EditText(act).apply {
+            this.hint = hint; setSingleLine(true); inputType = type; setTextColor(pal.text); setHintTextColor(pal.muted)
+        }
+        val name = field("Name (e.g. My bank)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+        val addr = field("Address (e.g. republictt.com)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val box = act.column(name, addr).apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0) }
+        act.dialog().setTitle("Add to Quick access").setView(box)
+            .setPositiveButton("Add") { _, _ ->
+                val raw = addr.text.toString().trim()
+                val url = if (raw.startsWith("http")) raw else if (raw.contains('.') && !raw.contains(' ')) "https://$raw" else ""
+                if (url.isEmpty()) { act.notify("That doesn't look like a web address."); return@setPositiveButton }
+                val n = name.text.toString().trim().ifBlank { hostOf(url).removePrefix("www.") }
+                val key = hostOf(url).removePrefix("www.").removePrefix("m.")
+                app.prefs.pins = listOf(url to n) + app.prefs.pins.filter { hostOf(it.first).removePrefix("www.").removePrefix("m.") != key }
+                app.prefs.hiddenSites = app.prefs.hiddenSites - key
+                drawTiles()
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun removeTile(url: String, name: String) {
+        val key = hostOf(url).removePrefix("www.").removePrefix("m.")
+        app.prefs.pins = app.prefs.pins.filter { hostOf(it.first).removePrefix("www.").removePrefix("m.") != key }
+        app.prefs.hiddenSites = app.prefs.hiddenSites + key
+        drawTiles()
+        act.notify("Removed $name from Quick access", "Undo") {
+            app.prefs.hiddenSites = app.prefs.hiddenSites - key
+            drawTiles()
+        }
+    }
+
+    private fun editTiles() {
+        val sites = tileSites()
+        val names = sites.map { it.second.split(" - ", " | ").first().take(30) }.toTypedArray()
+        val keep = BooleanArray(sites.size) { true }
+        act.dialog().setTitle("Quick access")
+            .setMultiChoiceItems(names, keep) { _, i, on -> keep[i] = on }
+            .setPositiveButton("Save") { _, _ ->
+                sites.forEachIndexed { i, (u, _) ->
+                    val key = hostOf(u).removePrefix("www.").removePrefix("m.")
+                    if (!keep[i]) {
+                        app.prefs.hiddenSites = app.prefs.hiddenSites + key
+                        app.prefs.pins = app.prefs.pins.filter { hostOf(it.first).removePrefix("www.").removePrefix("m.") != key }
+                    }
+                }
+                drawTiles()
+            }
+            .setNeutralButton("Add a site") { _, _ -> addTile() }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    // ---- money and services
 
     private fun drawMoney() {
         money.removeAllViews()
@@ -167,12 +288,13 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
         moneyBox.visibility = if (app.prefs.showMoney && items.isNotEmpty()) View.VISIBLE else View.GONE
         items.forEach { (name, url) ->
             money.addView(act.row(
-                act.icon(R.drawable.ic_money, pal, pal.gold, 18).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = act.dp(8) },
+                act.icon(R.drawable.ic_money, pal, pal.accent, 18).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = act.dp(8) },
                 act.label(name, pal, 14f),
             ).apply {
                 setPadding(act.dp(14), act.dp(10), act.dp(16), act.dp(10))
                 background = ripple(act, pal, round(pal.surface, act.dp(20).toFloat(), act.dp(1), pal.line), act.dp(20).toFloat())
                 layoutParams = lp(WRAP, WRAP).apply { marginEnd = act.dp(8) }
+                contentDescription = name
                 setOnClickListener { act.open(url) }
             })
         }
@@ -196,13 +318,13 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
     private fun drawWeather(city: City, w: Weather?) {
         weatherBox.removeAllViews()
         val left = act.column(
-            act.label(city.name, pal, 13f, pal.faint),
-            act.label(if (w == null) "—" else "${w.temp}°", pal, 34f, pal.text),
+            act.label(city.name, pal, 13f, pal.muted),
+            act.label(if (w == null) "—" else "${w.temp}°", pal, 34f, pal.text).apply { letterSpacing = -0.06f },
         ).apply { layoutParams = lp(0, WRAP, 1f) }
         val right = act.column(
             act.label(if (w == null) "Loading weather…" else WeatherNow.describe(w.code), pal, 15f, pal.text).apply { gravity = Gravity.END },
             act.label(if (w == null) "" else "High ${w.high}° · Low ${w.low}°", pal, 13f, pal.muted).apply { gravity = Gravity.END },
-            act.label(if (w == null) "" else "Rain chance ${w.rain}%", pal, 13f, if ((w?.rain ?: 0) >= 60) pal.gold else pal.muted).apply { gravity = Gravity.END },
+            act.label(if (w == null) "" else "Rain chance ${w.rain}%", pal, 13f, if ((w?.rain ?: 0) >= 60) pal.accent else pal.muted).apply { gravity = Gravity.END },
         )
         val card = act.row(left, right)
         card.setPadding(act.dp(18), act.dp(14), act.dp(18), act.dp(14))
@@ -275,7 +397,7 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
         }
         val text = act.column(
             act.label(s.title, pal, 18f, pal.text, lines = 3).apply { setLineSpacing(0f, 1.15f) },
-            act.label(meta(s), pal, 12f, pal.faint).apply { layoutParams = lp(WRAP, WRAP).apply { topMargin = act.dp(6) } },
+            act.label(meta(s), pal, 12f, pal.muted).apply { layoutParams = lp(WRAP, WRAP).apply { topMargin = act.dp(6) } },
         )
         text.setPadding(act.dp(16), act.dp(12), act.dp(16), act.dp(14))
         card.addView(text)
@@ -287,7 +409,7 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
     private fun storyRow(s: Story): View {
         val text = act.column(
             act.label(s.title, pal, 15f, pal.text, lines = 3),
-            act.label(meta(s), pal, 12f, pal.faint).apply { layoutParams = lp(WRAP, WRAP).apply { topMargin = act.dp(4) } },
+            act.label(meta(s), pal, 12f, pal.muted).apply { layoutParams = lp(WRAP, WRAP).apply { topMargin = act.dp(4) } },
         ).apply { layoutParams = lp(0, WRAP, 1f) }
         val row = act.row(text)
         if (s.image.isNotEmpty()) {

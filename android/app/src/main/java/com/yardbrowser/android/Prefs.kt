@@ -39,6 +39,18 @@ class Prefs(ctx: Context) {
     var customBank: String
         get() = p.getString("customBank", "")!!
         set(v) { p.edit().putString("customBank", v).apply() }
+    /** Where Ask Yard sends questions (an AI search engine). */
+    var askEngine: String
+        get() = p.getString("askEngine", null)?.takeIf { id -> YardData.engines.any { it.id == id && it.ai } }
+            ?: (if (YardData.engine(engine).ai) engine else "perplexity")
+        set(v) { p.edit().putString("askEngine", v).apply() }
+    /** Quick access sites the person added ("url|name" per line) and ones they hid. */
+    var pins: List<Pair<String, String>>
+        get() = p.getString("pins", "")!!.lines().filter { it.contains('|') }.map { it.substringBefore('|') to it.substringAfter('|') }
+        set(v) { p.edit().putString("pins", v.joinToString("\n") { "${it.first}|${it.second.replace("\n", " ")}" }).apply() }
+    var hiddenSites: Set<String>
+        get() = p.getStringSet("hiddenSites", emptySet())!!
+        set(v) { p.edit().putStringSet("hiddenSites", v).apply() }
     var welcomed: Boolean
         get() = p.getBoolean("welcomed", false)
         set(v) { p.edit().putBoolean("welcomed", v).apply() }

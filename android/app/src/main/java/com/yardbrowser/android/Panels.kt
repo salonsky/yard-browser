@@ -46,7 +46,7 @@ class Panels(private val act: MainActivity) {
         return Page(root, list, actions)
     }
 
-    private fun textAction(p: Page, text: String, color: Int = pal.gold, on: () -> Unit) {
+    private fun textAction(p: Page, text: String, color: Int = pal.accent, on: () -> Unit) {
         p.actions.addView(act.label(text, pal, 14f, color, bold = true).apply {
             setPadding(act.dp(12), act.dp(10), act.dp(12), act.dp(10))
             background = ripple(act, pal, null, act.dp(18).toFloat())
@@ -63,14 +63,14 @@ class Panels(private val act: MainActivity) {
     private fun item(icon: Int?, letterOf: String?, title: String, sub: String?, onClick: () -> Unit, onRemove: (() -> Unit)? = null): View {
         val lead: View = if (letterOf != null) TextView(act).apply {
             text = (hostOf(letterOf).removePrefix("www.").firstOrNull() ?: '•').uppercaseChar().toString()
-            gravity = Gravity.CENTER; setTextColor(pal.gold); textSize = 15f
+            gravity = Gravity.CENTER; setTextColor(pal.accent); textSize = 15f
             background = round(pal.surface2, act.dp(12).toFloat())
             layoutParams = lp(act.dp(38), act.dp(38)).apply { marginEnd = act.dp(14) }
         } else act.icon(icon ?: R.drawable.ic_globe, pal, pal.muted, 22).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = act.dp(14) }
         val texts = act.column(act.label(title, pal, 15f)).apply { layoutParams = lp(0, WRAP, 1f) }
-        if (!sub.isNullOrBlank()) texts.addView(act.label(sub, pal, 12f, pal.faint))
+        if (!sub.isNullOrBlank()) texts.addView(act.label(sub, pal, 12f, pal.muted))
         val r = act.row(lead, texts)
-        if (onRemove != null) r.addView(act.iconButton(R.drawable.ic_close, pal, "Remove", pal.faint) { onRemove() })
+        if (onRemove != null) r.addView(act.iconButton(R.drawable.ic_close, pal, "Remove", pal.muted) { onRemove() })
         r.setPadding(act.dp(12), act.dp(10), act.dp(4), act.dp(10))
         r.background = ripple(act, pal)
         r.setOnClickListener { onClick() }
@@ -80,7 +80,7 @@ class Panels(private val act: MainActivity) {
     private fun search(p: Page, hint: String, on: (String) -> Unit): EditText {
         val f = EditText(act).apply {
             this.hint = hint; setSingleLine(true); textSize = 15f
-            setTextColor(pal.text); setHintTextColor(pal.faint)
+            setTextColor(pal.text); setHintTextColor(pal.muted)
             background = round(pal.surface, act.dp(22).toFloat(), act.dp(1), pal.line)
             setPadding(act.dp(18), 0, act.dp(18), 0)
             addTextChangedListener(object : TextWatcher {
@@ -96,14 +96,24 @@ class Panels(private val act: MainActivity) {
     // ---- tabs
 
     fun tabs(showPrivate: Boolean = app.current?.private == true) {
-        val p = page(if (showPrivate) "Private tabs" else "Tabs")
-        textAction(p, if (showPrivate) "Tabs" else "Private") { tabs(!showPrivate) }
-        p.actions.addView(act.iconButton(R.drawable.ic_plus, pal, "New tab", pal.gold) { act.closePanel(); act.newTab(showPrivate, true) })
-        val list = app.tabs.filter { it.private == showPrivate }
-        if (list.isEmpty()) empty(p, if (showPrivate) "No private tabs open. Tap + to open one." else "No tabs open.")
+        val p = page("Your tabs")
+        p.actions.addView(act.iconButton(R.drawable.ic_plus, pal, "New tab", pal.accent) { act.closePanel(); act.newTab(showPrivate, true) })
+        val normal = app.tabs.filter { !it.private }
+        val priv = app.tabs.filter { it.private }
+        val chips = act.row(
+            act.pill("Normal · ${normal.size}", pal, !showPrivate) { act.closePanel(); tabs(false) },
+            act.pill("Private · ${priv.size}", pal, showPrivate) { act.closePanel(); tabs(true) },
+        )
+        (chips.getChildAt(0).layoutParams as? LinearLayout.LayoutParams)?.marginEnd = act.dp(8)
+        p.list.addView(chips, lp(MATCH, WRAP).apply { setMargins(act.dp(4), act.dp(4), 0, act.dp(8)) })
+        p.list.addView(act.label(if (showPrivate) "A separate private session. Nothing here is kept after you close it." else "Pick up where you left off. Swipe the bottom bar to move between tabs.", pal, 13f, pal.muted, lines = 0).apply {
+            setPadding(act.dp(6), 0, act.dp(6), act.dp(6))
+        })
+        val list = if (showPrivate) priv else normal
         val grid = GridLayout(act).apply { columnCount = 2 }
         val w = (act.resources.displayMetrics.widthPixels - act.dp(24)) / 2
         list.forEach { t -> grid.addView(tabCard(t, w)) }
+        grid.addView(newTabCard(showPrivate, w))
         p.list.addView(grid)
         if (list.size > 1) p.list.addView(act.label(if (showPrivate) "Close all private tabs" else "Close all tabs", pal, 14f, pal.danger).apply {
             gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, act.dp(18), 0, act.dp(18))
@@ -116,32 +126,64 @@ class Panels(private val act: MainActivity) {
         act.showPanel(p.root)
     }
 
+    private fun newTabCard(private: Boolean, w: Int): View {
+        val preview = FrameLayout(act).apply {
+            background = round(pal.soft, act.dp(14).toFloat())
+            addView(ImageView(act).apply {
+                setImageResource(R.drawable.ic_plus); imageTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+            }, flp(act.dp(36), act.dp(36), Gravity.CENTER))
+        }
+        val card = act.column(preview, act.label(if (private) "New private tab" else "New tab", pal, 13f, pal.text, bold = true).apply { setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(4)) })
+        preview.layoutParams = lp(MATCH, act.dp(140))
+        card.setPadding(act.dp(6), act.dp(6), act.dp(6), act.dp(6))
+        card.background = ripple(act, pal, round(pal.surface, act.dp(18).toFloat(), act.dp(1), pal.line), act.dp(18).toFloat())
+        card.layoutParams = GridLayout.LayoutParams().apply { width = w - act.dp(8); setMargins(act.dp(4), act.dp(4), act.dp(4), act.dp(4)) }
+        card.contentDescription = if (private) "New private tab" else "New tab"
+        card.setOnClickListener { act.closePanel(); act.newTab(private, true) }
+        return card
+    }
+
+    fun pickTheme() {
+        val themes = listOf("system" to "Same as phone", "dark" to "Dark", "light" to "Light")
+        pick("Appearance", themes.map { it.second }, themes.indexOfFirst { it.first == app.prefs.theme }) { i ->
+            app.prefs.theme = themes[i].first; act.settingsChanged(true)
+        }
+    }
+
     private fun tabCard(t: Tab, w: Int): View {
         val cur = t === app.current
-        val thumbH = act.dp(150)
-        val thumb = FrameLayout(act).apply {
-            background = round(pal.surface2, act.dp(14).toFloat()); clipToOutline = true
-        }
+        val thumb = FrameLayout(act).apply { background = round(pal.soft, act.dp(14).toFloat()); clipToOutline = true }
         val bmp = t.thumb
         if (!t.home && bmp != null) thumb.addView(ImageView(act).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.CENTER_CROP }, flp(MATCH, MATCH))
-        else thumb.addView(ImageView(act).apply {
-            setImageResource(if (t.private) R.drawable.ic_private else R.drawable.ic_yorb)
-            imageTintList = android.content.res.ColorStateList.valueOf(if (t.private) pal.privateTint else pal.gold)
-        }, flp(act.dp(40), act.dp(40), Gravity.CENTER))
-        val title = act.label(if (t.home) (if (t.private) "Private start page" else "Start page") else t.title.ifBlank { prettyUrl(t.url) }, pal, 13f, pal.text).apply {
-            layoutParams = lp(0, WRAP, 1f)
+        else {
+            val letter = if (t.home) "" else (hostOf(t.url).removePrefix("www.").firstOrNull() ?: ' ').uppercaseChar().toString()
+            if (letter.isBlank()) thumb.addView(ImageView(act).apply {
+                setImageResource(if (t.private) R.drawable.ic_private else R.drawable.ic_y)
+                imageTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+            }, flp(act.dp(40), act.dp(40), Gravity.CENTER))
+            else thumb.addView(TextView(act).apply {
+                text = letter; textSize = 34f; setTextColor(pal.accent); gravity = Gravity.CENTER
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            }, flp(MATCH, MATCH))
         }
-        val close = act.iconButton(R.drawable.ic_close, pal, "Close tab", pal.muted) {
+        val close = act.iconButton(R.drawable.ic_close, pal, "Close tab", pal.text) {
             act.closeTab(t)
             act.closePanel()
-            if (app.tabs.any { it.private == t.private }) tabs(t.private) else tabs(false)
-        }.apply { layoutParams = lp(act.dp(36), act.dp(36)); setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8)) }
-        val card = act.column(act.row(title, close).apply { setPadding(act.dp(10), 0, 0, 0) }, thumb)
-        thumb.layoutParams = lp(MATCH, thumbH)
-        card.setPadding(act.dp(6), act.dp(2), act.dp(6), act.dp(6))
-        card.background = ripple(act, pal, round(pal.surface, act.dp(18).toFloat(), act.dp(if (cur) 2 else 1), if (cur) pal.gold else pal.line), act.dp(18).toFloat())
+            tabs(t.private && app.tabs.any { it.private })
+        }.apply {
+            background = ripple(act, pal, round(pal.surface, act.dp(16).toFloat()), act.dp(16).toFloat())
+            setPadding(act.dp(7), act.dp(7), act.dp(7), act.dp(7))
+        }
+        thumb.addView(close, flp(act.dp(32), act.dp(32), Gravity.END or Gravity.TOP).apply { setMargins(0, act.dp(6), act.dp(6), 0) })
+        val title = act.label(if (t.home) (if (t.private) "Private start page" else "Start page") else t.title.ifBlank { prettyUrl(t.url) }, pal, 13f, pal.text, bold = true).apply {
+            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(4))
+        }
+        val card = act.column(thumb, title)
+        thumb.layoutParams = lp(MATCH, act.dp(140))
+        card.setPadding(act.dp(6), act.dp(6), act.dp(6), act.dp(6))
+        card.background = ripple(act, pal, round(pal.surface, act.dp(18).toFloat(), act.dp(if (cur) 2 else 1), if (cur) pal.accent else pal.line), act.dp(18).toFloat())
         card.layoutParams = GridLayout.LayoutParams().apply { width = w - act.dp(8); setMargins(act.dp(4), act.dp(4), act.dp(4), act.dp(4)) }
-        card.contentDescription = title.text
+        card.contentDescription = (if (cur) "Current tab: " else "") + title.text
         card.setOnClickListener { act.closePanel(); act.select(t) }
         return card
     }
@@ -181,7 +223,7 @@ class Panels(private val act: MainActivity) {
                 val d = dayName(v.at)
                 if (d != day) {
                     day = d
-                    p.list.addView(act.label(d.uppercase(), pal, 12f, pal.faint, bold = true).apply {
+                    p.list.addView(act.label(d.uppercase(), pal, 12f, pal.muted, bold = true).apply {
                         letterSpacing = 0.1f; setPadding(act.dp(12), act.dp(16), 0, act.dp(6))
                     })
                 }
@@ -219,7 +261,7 @@ class Panels(private val act: MainActivity) {
                 app.downloads.remove(d.uri); act.closePanel(); downloads()
             })
         }
-        p.list.addView(act.label("Open the Downloads folder", pal, 14f, pal.gold).apply {
+        p.list.addView(act.label("Open the Downloads folder", pal, 14f, pal.accent).apply {
             gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, act.dp(20), 0, act.dp(20))
             setOnClickListener { runCatching { act.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } }
         }, lp(MATCH, WRAP))
@@ -229,14 +271,14 @@ class Panels(private val act: MainActivity) {
     // ---- settings
 
     private fun section(p: Page, title: String) {
-        p.list.addView(act.label(title.uppercase(), pal, 12f, pal.faint, bold = true).apply {
+        p.list.addView(act.label(title.uppercase(), pal, 12f, pal.muted, bold = true).apply {
             letterSpacing = 0.12f; setPadding(act.dp(12), act.dp(22), 0, act.dp(8))
         })
     }
 
     private fun choiceRow(p: Page, title: String, value: String, onClick: () -> Unit) {
-        val texts = act.column(act.label(title, pal, 15f), act.label(value, pal, 13f, pal.gold)).apply { layoutParams = lp(0, WRAP, 1f) }
-        p.list.addView(act.row(texts, act.icon(R.drawable.ic_chevron, pal, pal.faint, 18)).apply {
+        val texts = act.column(act.label(title, pal, 15f), act.label(value, pal, 13f, pal.accent)).apply { layoutParams = lp(0, WRAP, 1f) }
+        p.list.addView(act.row(texts, act.icon(R.drawable.ic_chevron, pal, pal.muted, 18)).apply {
             setPadding(act.dp(14), act.dp(12), act.dp(14), act.dp(12))
             background = ripple(act, pal)
             setOnClickListener { onClick() }
@@ -246,11 +288,11 @@ class Panels(private val act: MainActivity) {
     @Suppress("DEPRECATION")
     private fun toggleRow(p: Page, title: String, sub: String?, value: Boolean, onChange: (Boolean) -> Unit) {
         val texts = act.column(act.label(title, pal, 15f)).apply { layoutParams = lp(0, WRAP, 1f) }
-        if (sub != null) texts.addView(act.label(sub, pal, 12f, pal.faint, lines = 0))
+        if (sub != null) texts.addView(act.label(sub, pal, 12f, pal.muted, lines = 0))
         val sw = Switch(act).apply {
             isChecked = value
-            thumbTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(pal.gold, pal.muted))
-            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(pal.goldSoft, pal.line))
+            thumbTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(pal.accent, pal.muted))
+            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(pal.accentSoft, pal.line))
             setOnCheckedChangeListener { _, on -> onChange(on) }
             contentDescription = title
         }
@@ -294,14 +336,16 @@ class Panels(private val act: MainActivity) {
                 prefs.engine = list[i].id; act.closePanel(); settings()
             }
         }
+        val askList = YardData.engines.filter { it.ai }
+        choiceRow(p, "Ask Yard with", YardData.engine(prefs.askEngine).name) {
+            pick("Ask Yard with", askList.map { it.name }, askList.indexOfFirst { it.id == prefs.askEngine }) { i ->
+                prefs.askEngine = askList[i].id; act.closePanel(); settings()
+            }
+        }
 
         section(p, "Look")
         val themes = listOf("system" to "Same as phone", "dark" to "Dark", "light" to "Light")
-        choiceRow(p, "Theme", themes.first { it.first == prefs.theme }.second) {
-            pick("Theme", themes.map { it.second }, themes.indexOfFirst { it.first == prefs.theme }) { i ->
-                prefs.theme = themes[i].first; act.closePanel(); act.settingsChanged(true)
-            }
-        }
+        choiceRow(p, "Appearance", themes.first { it.first == prefs.theme }.second) { act.closePanel(); pickTheme() }
 
         section(p, "Start page")
         toggleRow(p, "Local news", "Headlines from ${country.short} news sites, with pictures", prefs.showNews) { prefs.showNews = it; act.settingsChanged(false) }
@@ -339,7 +383,7 @@ class Panels(private val act: MainActivity) {
         val engine = runCatching { org.mozilla.geckoview.BuildConfig.MOZ_APP_VERSION }.getOrDefault("")
         choiceRow(p, "Privacy policy", "yardbrowser.com/privacy") { act.closePanel(); act.newTab(false, true, url = "https://yardbrowser.com/privacy") }
         choiceRow(p, "Source code", "Free software under the GPL-3.0 licence") { act.closePanel(); act.newTab(false, true, url = "https://github.com/salonsky/yard-browser") }
-        p.list.addView(act.label("Yard Browser $version · Firefox engine $engine", pal, 12f, pal.faint).apply {
+        p.list.addView(act.label("Yard Browser $version · Firefox engine $engine", pal, 12f, pal.muted).apply {
             gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, act.dp(24), 0, act.dp(8))
         }, lp(MATCH, WRAP))
         act.showPanel(p.root)

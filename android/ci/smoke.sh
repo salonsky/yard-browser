@@ -5,6 +5,7 @@ ACT=$PKG/com.yardbrowser.android.MainActivity
 mkdir -p shots
 
 shot() { adb exec-out screencap -p > "shots/$1.png"; echo "shot $1"; }
+back() { adb shell input keyevent KEYCODE_BACK; sleep 2; }
 
 # Taps the on-screen control whose label (content-desc or text) is $1.
 tap() {
@@ -25,6 +26,7 @@ tap() {
   return 1
 }
 
+adb shell cmd uimode night no
 adb install -r out/Yard-Android-test-x86_64.apk
 # A fresh emulator's launcher sometimes says it isn't responding; let it settle.
 sleep 20
@@ -33,68 +35,106 @@ adb shell am start -W -n $ACT
 sleep 30
 tap "Wait" || true
 sleep 2
-shot 01-start-page
-adb shell input swipe 540 1800 540 600 400
+shot 01-home
+adb shell input swipe 540 1800 540 500 400
 sleep 4
-shot 02-start-page-news
-adb shell input swipe 540 600 540 1800 300
+shot 02-home-lower
+adb shell input swipe 540 500 540 1800 300
 sleep 2
 
+# Yard Search: a sum, then an address.
+tap "Search or type an address"
+sleep 3
+shot 03-search-empty
+adb shell input text "12x8"
+sleep 3
+shot 04-search-sum
+back; back
 tap "Search or type an address"
 sleep 2
 adb shell input text "example.com"
 sleep 3
-shot 03-typing-address
+shot 05-search-address
 adb shell input keyevent 66
 sleep 15
-shot 04-website
+shot 06-website
+
+# The Y on a page shows that page's actions.
+tap "Yard Search"
+sleep 3
+shot 07-search-on-page
+back; back
 
 tap "Menu"
 sleep 3
-shot 05-menu
+shot 08-menu
 tap "Settings"
 sleep 3
-shot 06-settings
+shot 09-settings
 adb shell input swipe 540 1800 540 500 400
 sleep 2
-shot 07-settings-lower
-adb shell input keyevent KEYCODE_BACK
-sleep 2
+shot 10-settings-lower
+back
 
 tap "Tabs"
 sleep 3
-shot 08-tabs
-adb shell input keyevent KEYCODE_BACK
-sleep 2
+shot 11-tabs
+back
 
 # A link opened from another app gets its own tab.
 adb shell am start -W -a android.intent.action.VIEW -d https://www.wikipedia.org/ $PKG
 sleep 20
-shot 09-link-from-another-app
-adb shell input keyevent KEYCODE_BACK
-sleep 3
+shot 12-link-from-another-app
+back
 adb shell am start -W -n $ACT
 sleep 4
-shot 10-back-in-yard
 
 # A site that doesn't exist shows Yard's own message.
 adb shell am start -W -a android.intent.action.VIEW -d https://no-such-site.yardbrowser.invalid/ $PKG
 sleep 12
-shot 12-site-not-found
-adb shell input keyevent KEYCODE_BACK
-sleep 3
+shot 13-site-not-found
+back
 adb shell am start -W -n $ACT
 sleep 4
 
+# Private space.
 tap "Menu"
 sleep 2
 tap "Private tab"
+sleep 5
+shot 14-private
+tap "Start a private search"
+sleep 3
+shot 15-private-search
+back; back
+tap "Tabs"
+sleep 3
+shot 16-private-tabs
+back
+tap "Return to normal browsing"
+sleep 5
+
+# Dark mode (Yard follows the phone by default).
+adb shell cmd uimode night yes
+sleep 6
+shot 17-dark-home
+tap "Search or type an address"
+sleep 3
+adb shell input text "weather"
 sleep 4
-shot 11-private-tab
+shot 18-dark-search
+back; back
+tap "Tabs"
+sleep 3
+shot 19-dark-tabs
+back
+adb shell cmd uimode night no
 
 adb logcat -d > /tmp/logcat.txt
 grep -E "yardbrowser|AndroidRuntime|FATAL|GeckoSession|GeckoRuntime|E Gecko" /tmp/logcat.txt | tail -1500 > shots/logcat-yard.txt
 grep -B2 -A30 "FATAL EXCEPTION" /tmp/logcat.txt | head -200 > shots/crashes.txt
+grep -iE "ANR in|not responding" /tmp/logcat.txt | head -20 > shots/anr.txt
 adb shell pidof $PKG > shots/pid.txt || echo "Yard is not running (it may have crashed)" > shots/pid.txt
 echo "--- running? ---"; cat shots/pid.txt
 echo "--- crashes ---"; cat shots/crashes.txt
+echo "--- not responding ---"; cat shots/anr.txt

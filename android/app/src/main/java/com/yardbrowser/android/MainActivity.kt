@@ -68,16 +68,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var topBar: LinearLayout
     private lateinit var capsule: LinearLayout
     private lateinit var leadIcon: ImageView
-    private lateinit var address: EditText
+    private lateinit var address: TextView
     private lateinit var trailBtn: ImageView
     private lateinit var progress: View
     private lateinit var content: FrameLayout
     lateinit var gecko: GeckoView; private set
-    private lateinit var suggest: ScrollView
-    private lateinit var suggestList: LinearLayout
-    private lateinit var bottomBar: LinearLayout
-    private lateinit var backBtn: ImageView
-    private lateinit var fwdBtn: ImageView
+    private lateinit var bottomBar: SwipeBar
+    private lateinit var backBtn: View
     private lateinit var tabsBtn: TextView
     private lateinit var findBar: LinearLayout
     private lateinit var findText: EditText
@@ -87,7 +84,6 @@ class MainActivity : ComponentActivity() {
     private var privateStart: StartPage? = null
     private var panel: View? = null
     private var fullScreen = false
-    private var suggestSeq = 0
     private val prompts by lazy { Prompts(this) }
 
     // ---- launching
@@ -95,7 +91,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app.start()
-        pal = Palette.of(this, app.prefs.theme)
+        pal = Palette.of(this, app.prefs.theme, app.current?.private == true)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         buildUi()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -112,6 +108,12 @@ class MainActivity : ComponentActivity() {
         else select(app.current ?: app.tabs.last())
         if (savedInstanceState == null) handleIntent(intent)
         if (!app.prefs.welcomed) handler.postDelayed({ welcome() }, 600)
+    }
+
+    /** "Same as phone" follows the phone switching between light and dark. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (app.prefs.theme == "system" && Palette.isDark(this, "system") != pal.dark) recreate()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -167,71 +169,55 @@ class MainActivity : ComponentActivity() {
     // ---- building the screen
 
     private fun buildUi() {
-        root = FrameLayout(this).apply { setBackgroundColor(pal.frame) }
+        root = FrameLayout(this).apply { setBackgroundColor(pal.bg) }
         main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-        // Address capsule
-        leadIcon = icon(R.drawable.ic_search, pal, pal.muted, 20).apply {
-            (layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(14); marginEnd = dp(8) }
+        // The address: a button that opens Yard Search.
+        leadIcon = icon(R.drawable.ic_search, pal, pal.accent, 18).apply {
+            (layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(14); marginEnd = dp(10) }
             setOnClickListener { showSiteInfo() }
         }
-        address = EditText(this).apply {
-            background = null
-            setSingleLine(true)
-            textSize = 15f
-            setTextColor(pal.text); setHintTextColor(pal.faint)
+        address = TextView(this).apply {
+            textSize = 14f
+            setTextColor(pal.text); setHintTextColor(pal.muted)
             hint = "Search or type an address"
-            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setSelectAllOnFocus(true)
-            setPadding(0, 0, 0, 0)
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
             layoutParams = lp(0, MATCH, 1f)
-            setOnEditorActionListener { _, action, ev ->
-                if (action == EditorInfo.IME_ACTION_GO || (ev?.keyCode == KeyEvent.KEYCODE_ENTER && ev.action == KeyEvent.ACTION_DOWN)) {
-                    submit(text.toString()); true
-                } else false
-            }
-            setOnFocusChangeListener { _, has -> onAddressFocus(has) }
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { if (address.hasFocus()) showSuggestions(s?.toString() ?: "") }
-            })
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         trailBtn = iconButton(R.drawable.ic_reload, pal, "Reload", pal.muted) { onTrailButton() }.apply {
             layoutParams = lp(dp(44), dp(44))
         }
         capsule = row(leadIcon, address, trailBtn).apply {
-            background = round(pal.surface, dp(24).toFloat(), dp(1), pal.line)
+            background = ripple(this@MainActivity, pal, round(pal.surface, dp(16).toFloat(), dp(1), pal.line), dp(16).toFloat())
+            elevation = dp(1).toFloat()
             layoutParams = lp(0, dp(48), 1f)
+            contentDescription = "Search or type an address"
+            setOnClickListener { openSearch(app.current?.takeIf { !it.home }?.url ?: "") }
         }
         topBar = row(capsule).apply {
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            setBackgroundColor(pal.frame)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setBackgroundColor(pal.bg)
         }
         main.addView(topBar, lp(MATCH, WRAP))
 
         // Page area: the page sits on a rounded card, like the desktop app.
         content = FrameLayout(this).apply {
-            background = round(pal.bg, dp(14).toFloat(), dp(1), pal.line)
+            background = round(pal.bg, dp(16).toFloat(), dp(1), pal.line)
             clipToOutline = true
         }
         gecko = GeckoView(this)
         content.addView(gecko, flp(MATCH, MATCH))
-        progress = View(this).apply { setBackgroundColor(pal.gold); visibility = View.GONE }
+        progress = View(this).apply { setBackgroundColor(pal.accent); visibility = View.GONE }
         content.addView(progress, flp(0, dp(2), Gravity.TOP or Gravity.START))
-        suggestList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(6), dp(6), dp(6)) }
-        suggest = ScrollView(this).apply {
-            setBackgroundColor(pal.bg); visibility = View.GONE
-            addView(suggestList)
-        }
-        content.addView(suggest, flp(MATCH, MATCH))
-        main.addView(content, lp(MATCH, 0, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
+        main.addView(content, lp(MATCH, 0, 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
 
         // Find in page
         findText = EditText(this).apply {
             hint = "Find in page"; setSingleLine(true); textSize = 15f; background = null
-            setTextColor(pal.text); setHintTextColor(pal.faint)
+            setTextColor(pal.text); setHintTextColor(pal.muted)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
             layoutParams = lp(0, MATCH, 1f)
             addTextChangedListener(object : TextWatcher {
@@ -254,44 +240,64 @@ class MainActivity : ComponentActivity() {
         }
         main.addView(findBar, lp(MATCH, dp(50)).apply { setMargins(dp(8), dp(6), dp(8), 0) })
 
-        // Bottom bar: easy to reach with a thumb.
-        backBtn = iconButton(R.drawable.ic_back, pal, "Back") { goBackSomewhere() }
-        fwdBtn = iconButton(R.drawable.ic_forward, pal, "Forward") { app.current?.session?.goForward() }
-        val homeBtn = iconButton(R.drawable.ic_yorb, pal, "Start page", pal.gold) { goHome() }
+        // The Yard bar: Back, Home, the Y (Yard Search), Tabs, More.
+        // Swipe sideways on it to move between tabs.
+        backBtn = navItem(R.drawable.ic_back, "Back", "Back") { goBackSomewhere() }
+        val homeBtn = navItem(R.drawable.ic_home, "Home", "Start page") { goHome() }
+        val yMark = brandmark(pal, 50, 17).apply {
+            if (pal.private) { background = round(0xFF30283F.toInt(), dp(17).toFloat(), dp(1), pal.accent); imageTintList = android.content.res.ColorStateList.valueOf(pal.accent) }
+            elevation = dp(4).toFloat()
+        }
+        val yBtn = column(yMark, label("Search", pal, 10f, pal.accent, bold = true).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(2) }
+        }).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            translationY = -dp(10).toFloat()
+            contentDescription = "Yard Search"
+            isClickable = true
+            setOnClickListener { v -> v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); openSearch("") }
+            setOnLongClickListener { openSearch("", if (app.current?.private == true) "Web" else "Ask Yard"); true }
+        }
+        (yMark.layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL
         tabsBtn = TextView(this).apply {
-            gravity = Gravity.CENTER; textSize = 12f; setTextColor(pal.text)
-            background = round(0, dp(6).toFloat(), dp(2), pal.text)
-            contentDescription = "Tabs"
+            gravity = Gravity.CENTER; textSize = 11f; setTextColor(pal.muted)
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            background = round(0, dp(6).toFloat(), dp(2), pal.muted)
+            layoutParams = lp(dp(22), dp(22)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val tabsWrap = FrameLayout(this).apply {
-            addView(tabsBtn, flp(dp(22), dp(22), Gravity.CENTER))
-            background = ripple(this@MainActivity, pal, null, dp(24).toFloat())
+        val tabsItem = column(tabsBtn, label("Tabs", pal, 10f, pal.muted).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(3) }
+        }).apply {
+            gravity = Gravity.CENTER
+            background = ripple(this@MainActivity, pal, null, dp(16).toFloat())
+            contentDescription = "Tabs"
             setOnClickListener { showTabs() }
-            setOnLongClickListener { newTab(false, true); true }
-            contentDescription = "Tabs"
+            setOnLongClickListener { v -> v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); tabsQuickSheet(); true }
         }
-        val menuBtn = iconButton(R.drawable.ic_dots, pal, "Menu") { showMenu() }
-        bottomBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(pal.frame)
-            setPadding(dp(6), dp(2), dp(6), dp(2))
-            listOf<View>(backBtn, fwdBtn, homeBtn, tabsWrap, menuBtn).forEach { v ->
-                addView(v, lp(0, dp(50), 1f))
-            }
+        val menuBtn = navItem(R.drawable.ic_dots, "More", "Menu") { showMenu() }
+        bottomBar = SwipeBar(this) { dir -> swipeTabs(dir) }.apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
+            setBackgroundColor(pal.bg)
+            clipChildren = false
+            setPadding(dp(8), dp(6), dp(8), dp(4))
+            listOf<View>(backBtn, homeBtn, yBtn, tabsItem, menuBtn).forEach { v -> addView(v, lp(0, WRAP, 1f)) }
         }
+        main.clipChildren = false
+        main.addView(View(this).apply { setBackgroundColor(pal.line) }, lp(MATCH, dp(1)).apply { topMargin = dp(8) })
         main.addView(bottomBar, lp(MATCH, WRAP))
 
         // A short message above the bottom bar ("Downloaded …  Open").
         notice = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(18), dp(10), dp(8), dp(10))
-            background = round(pal.surface2, dp(16).toFloat(), dp(1), pal.line)
+            background = round(pal.navy, dp(16).toFloat())
             elevation = dp(6).toFloat()
             visibility = View.GONE
         }
 
         root.addView(main, flp(MATCH, MATCH))
-        root.addView(notice, flp(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(70)) })
+        root.addView(notice, flp(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(14), 0, dp(14), dp(86)) })
         setContentView(root)
 
         // Room for the phone's status bar, navigation bar and keyboard.
@@ -303,8 +309,53 @@ class MainActivity : ComponentActivity() {
             insets
         }
         val ctl = WindowCompat.getInsetsController(window, root)
-        ctl.isAppearanceLightStatusBars = !pal.dark
-        ctl.isAppearanceLightNavigationBars = !pal.dark
+        ctl.isAppearanceLightStatusBars = !pal.dark && !pal.private
+        ctl.isAppearanceLightNavigationBars = !pal.dark && !pal.private
+    }
+
+    /** One item of the Yard bar: icon with a small label under it. */
+    private fun navItem(res: Int, text: String, desc: String, onClick: () -> Unit): LinearLayout =
+        column(
+            icon(res, pal, pal.muted, 22).apply { (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL },
+            label(text, pal, 10f, pal.muted).apply { gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(3) } },
+        ).apply {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(0, dp(4), 0, dp(2))
+            background = ripple(this@MainActivity, pal, null, dp(16).toFloat())
+            contentDescription = desc
+            setOnClickListener { onClick() }
+        }
+
+    /** Swiping the Yard bar moves to the next or previous tab of the same kind. */
+    private fun swipeTabs(dir: Int) {
+        val t = app.current ?: return
+        val same = app.tabs.filter { it.private == t.private }
+        if (same.size < 2) return
+        val i = same.indexOf(t)
+        val next = same[(i + dir + same.size) % same.size]
+        bottomBar.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        select(next)
+        notify(if (next.home) "Start page" else next.title.ifBlank { prettyUrl(next.url) })
+    }
+
+    /** Long-press on Tabs: quick new tab, private tab or close this tab. */
+    private fun tabsQuickSheet() {
+        val t = app.current
+        val items = mutableListOf("New tab" to { newTab(false, true); Unit }, "New private tab" to { newTab(true, true); Unit })
+        if (t != null) items += "Close this tab" to { closeTab(t) }
+        dialog().setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    /** Opens Yard Search; on a page it starts with that page's actions. */
+    fun openSearch(prefill: String, filter: String = "All") {
+        val s = YardSearch(this, if (prefill.startsWith("resource://")) "" else prefill, filter)
+        showPanel(s.root)
+        s.focus()
+    }
+
+    fun hideKeyboardFrom(v: View) {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
     }
 
     private fun currentStart(): StartPage? = if (app.current?.private == true) privateStart else startPage
@@ -326,6 +377,8 @@ class MainActivity : ComponentActivity() {
         val prev = app.current
         if (prev != null && prev !== t && !prev.home) capture(prev)
         app.current = t
+        // Private tabs have their own colours: rebuild the screen in them.
+        if (t.private != pal.private) restyle(t.private)
         if (!t.session.isOpen) {
             // A tab the engine opens itself is ready a moment later.
             if (tries < 40) handler.postDelayed({ if (app.current === t) select(t, tries + 1) }, 25)
@@ -340,6 +393,13 @@ class MainActivity : ComponentActivity() {
         showPageOrHome()
         refreshBars()
         updateTabCount()
+    }
+
+    private fun restyle(private: Boolean) {
+        pal = Palette.of(this, app.prefs.theme, private)
+        gecko.releaseSession()
+        startPage = null; privateStart = null; panel = null
+        buildUi()
     }
 
     fun closeTab(t: Tab) {
@@ -360,11 +420,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateTabCount() {
-        val n = app.tabs.size
-        tabsBtn.text = if (n > 99) ":D" else n.toString()
         val priv = app.current?.private == true
-        tabsBtn.background = round(0, dp(6).toFloat(), dp(2), if (priv) pal.privateTint else pal.text)
-        tabsBtn.setTextColor(if (priv) pal.privateTint else pal.text)
+        val n = app.tabs.count { it.private == priv }
+        tabsBtn.text = if (n > 99) ":D" else n.toString()
+        val c = if (priv) pal.accent else pal.muted
+        tabsBtn.background = round(0, dp(6).toFloat(), dp(2), c)
+        tabsBtn.setTextColor(c)
     }
 
     private fun capture(t: Tab, done: () -> Unit = {}) {
@@ -399,6 +460,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** From the private space back to the last normal tab (or a new one). */
+    fun backToNormal() {
+        closePanel()
+        val t = app.tabs.lastOrNull { !it.private }
+        if (t != null) select(t) else newTab(false, true)
+    }
+
     fun goHome() {
         val t = app.current ?: return
         closePanel()
@@ -422,44 +490,14 @@ class MainActivity : ComponentActivity() {
         showPageOrHome(); refreshBars()
     }
 
-    private fun submit(text: String) {
-        val url = resolve(text)
-        if (url.isEmpty()) return
-        address.clearFocus()
-        hideKeyboard()
-        open(url)
-    }
+    fun focusAddress() { openSearch("") }
 
-    fun focusAddress() {
-        address.requestFocus()
-        address.selectAll()
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(address, InputMethodManager.SHOW_IMPLICIT)
-    }
-
-    private fun hideKeyboard() {
-        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(address.windowToken, 0)
-    }
-
-    private fun onAddressFocus(has: Boolean) {
-        val t = app.current
-        if (has) {
-            address.setText(if (t == null || t.home) "" else t.url)
-            address.selectAll()
-            capsule.background = round(pal.surface, dp(24).toFloat(), dp(2), pal.gold)
-            showSuggestions(address.text.toString())
-        } else {
-            capsule.background = round(pal.surface, dp(24).toFloat(), dp(1), pal.line)
-            suggest.visibility = View.GONE
-            refreshBars()
-        }
-        refreshTrail()
-    }
+    private fun hideKeyboard() { hideKeyboardFrom(root) }
 
     private fun onTrailButton() {
         val t = app.current ?: return
         when {
-            address.hasFocus() -> address.setText("")
-            t.home -> focusAddress()
+            t.home -> openSearch("")
             t.loading -> t.session.stop()
             else -> t.session.reload()
         }
@@ -468,7 +506,6 @@ class MainActivity : ComponentActivity() {
     private fun refreshTrail() {
         val t = app.current
         val (res, desc) = when {
-            address.hasFocus() -> R.drawable.ic_close to "Clear"
             t == null || t.home -> R.drawable.ic_search to "Search"
             t.loading -> R.drawable.ic_close to "Stop"
             else -> R.drawable.ic_reload to "Reload"
@@ -479,14 +516,12 @@ class MainActivity : ComponentActivity() {
     /** Updates the address, lock, progress and back/forward to match the tab. */
     fun refreshBars() {
         val t = app.current ?: return
-        if (!address.hasFocus()) {
-            address.setText(if (t.home) "" else displayUrl(t.url))
-            address.hint = if (t.private) "Search privately" else "Search or type an address"
-        }
+        address.text = if (t.home) "" else displayUrl(t.url)
+        address.hint = if (t.private) "Search privately or type an address" else "Search or type an address"
         val (res, color) = when {
-            t.home && t.private -> R.drawable.ic_private to pal.privateTint
-            t.home -> R.drawable.ic_search to pal.muted
-            t.url.startsWith("https://") && t.secure -> R.drawable.ic_lock to (if (t.private) pal.privateTint else pal.muted)
+            t.home && t.private -> R.drawable.ic_private to pal.accent
+            t.home -> R.drawable.ic_search to pal.accent
+            t.url.startsWith("https://") && t.secure -> R.drawable.ic_lock to pal.accent
             t.url.startsWith("http://") -> R.drawable.ic_warn to pal.danger
             else -> R.drawable.ic_globe to pal.muted
         }
@@ -501,9 +536,7 @@ class MainActivity : ComponentActivity() {
             }
             progress.requestLayout()
         }
-        backBtn.alpha = if (t.canBack || !t.home || t.parent != null) 1f else 0.35f
-        fwdBtn.alpha = if (t.canForward) 1f else 0.35f
-        fwdBtn.isEnabled = t.canForward
+        backBtn.alpha = if (t.canBack || !t.home || t.parent != null) 1f else 0.4f
         refreshTrail()
         updateTabCount()
     }
@@ -524,7 +557,6 @@ class MainActivity : ComponentActivity() {
         when {
             fullScreen -> t?.session?.exitFullScreen()
             panel != null -> closePanel()
-            address.hasFocus() -> { address.clearFocus(); hideKeyboard() }
             findBar.visibility == View.VISIBLE -> closeFind()
             t == null -> finish()
             t.home && t.canBack && t.url.isNotBlank() -> { t.home = false; showPageOrHome(); refreshBars() }
@@ -897,76 +929,14 @@ class MainActivity : ComponentActivity() {
 
     fun notify(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
         notice.removeAllViews()
-        notice.addView(label(text, pal, 14f, pal.text, lines = 2).apply { layoutParams = lp(0, WRAP, 1f) })
-        if (action != null) notice.addView(label(action, pal, 14f, pal.gold, bold = true).apply {
+        notice.addView(label(text, pal, 14f, pal.onNavy, lines = 2).apply { layoutParams = lp(0, WRAP, 1f) })
+        if (action != null) notice.addView(label(action, pal, 14f, pal.onNavyGold, bold = true).apply {
             setPadding(dp(14), dp(8), dp(12), dp(8))
             setOnClickListener { notice.visibility = View.GONE; onAction?.invoke() }
         })
         notice.visibility = View.VISIBLE
         handler.removeCallbacks(hideNotice)
         handler.postDelayed(hideNotice, if (action != null) 6000 else 3500)
-    }
-
-    // ---- suggestions while typing
-
-    private fun showSuggestions(text: String) {
-        suggest.visibility = View.VISIBLE
-        suggestList.removeAllViews()
-        val q = text.trim()
-        val seq = ++suggestSeq
-        if (q.isEmpty()) {
-            // Recent pages, to get back quickly.
-            if (app.current?.private != true) app.history.all.take(6).forEach { v ->
-                suggestList.addView(suggestRow(R.drawable.ic_history, v.title.ifBlank { prettyUrl(v.url) }, prettyUrl(v.url)) { open(v.url); address.clearFocus(); hideKeyboard() })
-            }
-            app.current?.takeIf { !it.home }?.let { t ->
-                suggestList.addView(suggestRow(R.drawable.ic_share, "Copy this page's address", prettyUrl(t.url)) { copy(t.url); address.clearFocus() }, 0)
-            }
-            return
-        }
-        val url = resolve(q)
-        val engine = YardData.engine(app.prefs.engine)
-        val isAddress = !url.startsWith(engine.url + "?")
-        suggestList.addView(
-            if (isAddress) suggestRow(R.drawable.ic_globe, prettyUrl(url), "Open") { submit(q) }
-            else suggestRow(R.drawable.ic_search, q, "Search with ${engine.name}") { submit(q) }
-        )
-        app.tabs.filter { it !== app.current && !it.home && (it.title.contains(q, true) || it.url.contains(q, true)) }.take(2).forEach { t ->
-            suggestList.addView(suggestRow(R.drawable.ic_tabs, t.title.ifBlank { prettyUrl(t.url) }, "Switch to this tab") {
-                address.clearFocus(); hideKeyboard(); select(t)
-            })
-        }
-        app.bookmarks.search(q, 3).forEach { m ->
-            suggestList.addView(suggestRow(R.drawable.ic_star, m.title, prettyUrl(m.url)) { address.clearFocus(); hideKeyboard(); open(m.url) })
-        }
-        if (app.current?.private != true) app.history.search(q, 4).forEach { v ->
-            if (app.bookmarks.has(v.url)) return@forEach
-            suggestList.addView(suggestRow(R.drawable.ic_history, v.title.ifBlank { prettyUrl(v.url) }, prettyUrl(v.url)) { address.clearFocus(); hideKeyboard(); open(v.url) })
-        }
-        // The search engine's suggestions (not in private tabs).
-        if (app.current?.private == true || q.length < 2 || isAddress) return
-        handler.postDelayed({
-            if (seq != suggestSeq) return@postDelayed
-            Io.bg.execute {
-                val list = Net.suggestions(engine, q)
-                Net.ui {
-                    if (seq != suggestSeq || !address.hasFocus()) return@ui
-                    list.filter { !it.equals(q, true) }.take(5).forEach { s ->
-                        suggestList.addView(suggestRow(R.drawable.ic_search, s, null) { submit(s) })
-                    }
-                }
-            }
-        }, 160)
-    }
-
-    private fun suggestRow(iconRes: Int, title: String, sub: String?, onClick: () -> Unit): View {
-        val texts = column(label(title, pal, 15f)).apply { layoutParams = lp(0, WRAP, 1f) }
-        if (!sub.isNullOrBlank()) texts.addView(label(sub, pal, 12f, pal.faint))
-        return row(icon(iconRes, pal, pal.muted, 20).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(14) }, texts).apply {
-            setPadding(dp(14), dp(11), dp(14), dp(11))
-            background = ripple(this@MainActivity, pal)
-            setOnClickListener { onClick() }
-        }
     }
 
     // ---- find in page
@@ -1006,24 +976,29 @@ class MainActivity : ComponentActivity() {
                 val now = app.bookmarks.toggle(t.url, t.title)
                 notify(if (now) "Bookmarked" else "Bookmark removed")
             }
+            sheet.quick(R.drawable.ic_forward, "Forward", t.canForward) { t.session.goForward() }
+            sheet.quick(R.drawable.ic_reload, "Reload") { t.session.reload() }
+            sheet.quick(R.drawable.ic_find, "Find") { openFind() }
+            sheet.quick(R.drawable.ic_share, "Share") { share(t.title, t.url) }
         }
         sheet.item(R.drawable.ic_plus, "New tab") { newTab(false, true) }
         sheet.item(R.drawable.ic_private, "Private tab") { newTab(true, true) }
         sheet.item(R.drawable.ic_bookmark, "Bookmarks") { Panels(this).bookmarks() }
         sheet.item(R.drawable.ic_history, "History") { Panels(this).history() }
         sheet.item(R.drawable.ic_download, "Downloads") { Panels(this).downloads() }
+        sheet.item(R.drawable.ic_settings, "Settings") { Panels(this).settings() }
+        sheet.item(R.drawable.ic_moon, "Appearance") { Panels(this).pickTheme() }
         if (page) {
-            sheet.item(R.drawable.ic_find, "Find in page") { openFind() }
-            sheet.item(R.drawable.ic_share, "Share") { share(t.title, t.url) }
             sheet.item(R.drawable.ic_desktop, if (t.desktop) "Mobile site" else "Desktop site", t.desktop) { toggleDesktop(t) }
             sheet.item(R.drawable.ic_home, "Add to Home screen") { addShortcut(t) }
-            sheet.item(R.drawable.ic_reload, "Reload") { t.session.reload() }
+        } else {
+            sheet.item(R.drawable.ic_y, "Yard Search") { openSearch("") }
+            sheet.item(R.drawable.ic_home, "Home") { goHome() }
         }
-        sheet.item(R.drawable.ic_settings, "Settings") { Panels(this).settings() }
         sheet.show()
     }
 
-    private fun toggleDesktop(t: Tab) {
+    fun toggleDesktop(t: Tab) {
         t.desktop = !t.desktop
         t.session.settings.userAgentMode = if (t.desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE
         t.session.settings.viewportMode = if (t.desktop) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE
@@ -1031,7 +1006,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Puts a shortcut to the page on the phone's home screen. */
-    private fun addShortcut(t: Tab) {
+    fun addShortcut(t: Tab) {
         val sm = getSystemService(ShortcutManager::class.java)
         if (sm == null || !sm.isRequestPinShortcutSupported) { notify("Your home screen doesn't allow shortcuts."); return }
         val label = t.title.ifBlank { hostOf(t.url) }.take(24)
@@ -1062,7 +1037,7 @@ class MainActivity : ComponentActivity() {
 
     fun showPanel(v: View) {
         closePanel()
-        address.clearFocus(); hideKeyboard()
+        hideKeyboard()
         panel = v
         root.addView(v, flp(MATCH, MATCH))
         v.alpha = 0f; v.translationY = dp(24).toFloat()
