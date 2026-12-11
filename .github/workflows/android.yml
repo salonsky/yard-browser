@@ -87,7 +87,7 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk "out/Yard-Android-test-arm32.apk"
           cp android/app/build/outputs/apk/debug/app-x86_64-debug.apk "out/Yard-Android-test-x86_64.apk"
           if [ -f android/app/build/outputs/bundle/release/app-release.aab ]; then
-            cp android/app/build/outputs/bundle/release/app-release.aab "out/Yard-Android-$V.aab"
+            cp android/app/build/outputs/bundle/release/app-release.aab "out/Yard-Android-$V-$((1000 + ${{ github.run_number }})).aab"
           fi
           ls -la out
 
