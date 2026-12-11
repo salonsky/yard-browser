@@ -206,7 +206,7 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
         val host = url?.let { hostOf(it).removePrefix("www.").removePrefix("m.") } ?: ""
         val letter = if (url == null) "+" else (host.firstOrNull() ?: '?').uppercaseChar().toString()
         val box = TextView(act).apply {
-            text = letter; gravity = Gravity.CENTER; setTextColor(pal.accent); textSize = 19f
+            text = letter; gravity = Gravity.CENTER; setTextColor(brandColour(host)); textSize = 19f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
             background = round(pal.surface, act.dp(15).toFloat(), act.dp(1), pal.line)
             elevation = act.dp(1).toFloat()
@@ -223,6 +223,20 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
         t.setOnClickListener { if (url == null) addTile() else act.open(url) }
         if (url != null) t.setOnLongClickListener { removeTile(url, short); true }
         return t
+    }
+
+    /** Well-known sites keep their own colour (readable in light and dark). */
+    private fun brandColour(host: String): Int {
+        val light = !pal.dark && !pal.private
+        return when {
+            host.startsWith("facebook.") -> if (light) 0xFF1764D2.toInt() else 0xFF5B9BF5.toInt()
+            host.startsWith("youtube.") -> if (light) 0xFFC4302B.toInt() else 0xFFF06A63.toInt()
+            host.startsWith("web.whatsapp.") || host.startsWith("whatsapp.") -> if (light) 0xFF128C4A.toInt() else 0xFF4FD08A.toInt()
+            host.startsWith("mail.google.") || host.startsWith("gmail.") -> if (light) 0xFFC5221F.toInt() else 0xFFF07A6E.toInt()
+            host.startsWith("instagram.") -> if (light) 0xFFC13584.toInt() else 0xFFF07AC0.toInt()
+            host.startsWith("outlook.") -> if (light) 0xFF0F6CBD.toInt() else 0xFF5AA7F0.toInt()
+            else -> pal.accent
+        }
     }
 
     private fun addTile() {
