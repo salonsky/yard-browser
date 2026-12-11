@@ -104,6 +104,7 @@ const DEFAULT_SETTINGS = {
   bankUrl: '',
   localNews: true,
   localBoost: 'auto',
+  darkWebsites: true,
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -193,6 +194,7 @@ function validSetting(key, value) {
     case 'reduceMotion':
     case 'recall':
     case 'restoreTabs':
+    case 'darkWebsites':
     case 'sleepTabs':
     case 'safeBrowsing':
     case 'importOffered': return typeof value === 'boolean';
@@ -314,6 +316,7 @@ function setSetting(key, value) {
   settingsStore.data[key] = value;
   settingsStore.save();
   applySettings();
+  if (key === 'darkWebsites' || key === 'theme') applyDarkSitesAll();
 }
 
 // A new country brings its own bank list, weather city and news.
@@ -808,6 +811,32 @@ function wirePopup(child, tab) {
   });
 }
 
+// ---- dark websites
+// Yard's dark theme tells websites dark is wanted, but only sites with their
+// own dark design (Outlook, Google, YouTube ...) follow. With "Dark websites
+// too" on, the engine darkens every other site as well, the same way
+// Chrome's and Edge's "auto dark mode" do. It follows Yard's theme at once:
+// switch Yard to light and sites go back to normal.
+const wantDarkSites = () => !!getSettings().darkWebsites && nativeTheme.shouldUseDarkColors;
+
+function applyDarkSites(wc) {
+  if (!wc || wc.isDestroyed()) return;
+  const on = wantDarkSites();
+  const dbg = wc.debugger;
+  try {
+    if (!dbg.isAttached()) {
+      if (!on) return;
+      dbg.attach('1.3');
+    }
+    dbg.sendCommand('Emulation.setAutoDarkModeOverride', on ? { enabled: true } : {}).catch(() => {});
+  } catch (_) { /* another debugger holds it: leave the site as it is */ }
+}
+
+function applyDarkSitesAll() {
+  for (const t of tabs) if (t.view) applyDarkSites(t.view.webContents);
+  for (const v of Object.values(sideViews)) if (v && v.view) applyDarkSites(v.view.webContents);
+}
+
 function makeView(tab) {
   const view = new WebContentsView({
     webPreferences: {
@@ -821,6 +850,7 @@ function makeView(tab) {
   });
   tab.view = view;
   wire(tab);
+  applyDarkSites(view.webContents);
   if (exts && !tab.private) exts.addTab(view.webContents);
   return view;
 }
@@ -2482,6 +2512,7 @@ function ensureSide(id) {
   });
   view.setBackgroundColor('#0B0E16');
   const wc = view.webContents;
+  applyDarkSites(wc);
   const own = (url) => { try { return app.hosts.test(new URL(url).hostname); } catch (_) { return false; } };
   wc.setWindowOpenHandler(({ url, disposition }) => {
     if (disposition === 'new-window' && (isWeb(url) || url === 'about:blank')) {
@@ -3816,6 +3847,7 @@ app.whenReady().then(async () => {
 
   nativeTheme.themeSource = getSettings().theme;
   nativeTheme.on('updated', () => {
+    applyDarkSitesAll();
     updateOverlay();
     push();
     broadcastSettings();
