@@ -1,29 +1,33 @@
 # Yard Browser
 
-A fast, secure desktop browser for Caribbean small businesses, with an AI assistant planned.
-Built on Chromium through Electron, so every website works.
+A fast, private web browser made for Caribbean small businesses, with
+built-in AI search. Desktop (Windows, Mac, Linux) is built on Chromium
+through Electron, so every website works. The Android app uses Mozilla's
+Firefox engine (GeckoView).
 
-## What works in this version (0.2.0)
+Download: [yardbrowser.com](https://yardbrowser.com)
 
-- Tabs in the title bar, address bar, back / forward / reload, and a left sidebar: Home, History, Bookmarks, Downloads, Extensions (coming soon), Settings
-- Zoom controls in the toolbar (− / % / +), Ctrl+wheel, Ctrl +/−/0; remembered per site, plus a default page size in Settings
-- Small sidebar option (icons only) via the arrow at the bottom of the sidebar or Settings
-- Saves passwords when you sign in and fills them next time; a Passwords page to see, copy or remove them. Passwords are encrypted with the operating system's protection (Windows DPAPI, macOS Keychain) and only offered on secure (https) sites
-- Import from Chrome, Edge or Brave: bookmarks and history in one click, passwords from Chrome's "Export passwords" file
-- Asks before a site uses your camera, microphone, location or notifications, remembers the answer per site (Settings → Site permissions to reset), and only secure sites can ask
-- Screen sharing for video meetings, with a picker for the whole screen or one window
-- AI assistant with your own key (Gemini, ChatGPT or Claude): a side panel (sidebar ✨ or Ctrl+Shift+A) to summarise the page you're on, write Instagram captions and customer replies, or ask anything; also the ✨ in the new-tab search box, or start the address bar with `?`. Keys are encrypted with the operating system's protection and only used in the main process; page text is sent only when you ask about a page
-- Suggestions while typing in the address bar and the start-page search: matching pages from history and bookmarks, inline completion of sites you visit, and the search engine's own suggestions (can be turned off)
-- Secure connections: HTTPS-only mode (http sites are opened over https; a clear warning page if a site can't do that, with a per-session choice to continue), a certificate-error page with no bypass, a padlock or "Not secure" label in the address bar, and encrypted DNS (automatic, or always via Cloudflare, Google or Quad9)
-- Light and dark themes (toggle at the bottom of the sidebar)
-- New-tab page with a Caribbean sunset, clock, weather (Open-Meteo, can be turned off) and business shortcuts
-- Bookmarks (star button or Ctrl+D) keep Chrome's folders: folders on the bookmarks bar open as menus, Other bookmarks at the right, and the Bookmarks page is a folder tree with search; optional bookmarks bar, history (Ctrl+H) and downloads (Ctrl+J)
-- Settings for theme, search engine (Brave, Google, DuckDuckGo, Bing), weather city and bookmarks bar
-- Built-in ad and tracker blocking (a starter list of well-known ad networks)
-- Search through Brave Search by default for anything typed that is not an address
-- Keyboard shortcuts: Ctrl+T, Ctrl+W, Ctrl+L, Ctrl+R / F5, Alt+Left / Alt+Right, Ctrl+Tab, Ctrl+1-9, F12
-- Automatic updates from GitHub Releases
+## Desktop: what it does
 
+- **Browsing:** tabs that come back after a restart, private tabs, bookmarks with folders, history, downloads, find, print, zoom per site, reopen closed tabs, sleeping tabs, the window remembers its size
+- **Switching is easy:** import bookmarks, history, passwords, open tabs and addresses from Chrome, Edge or Brave
+- **Passwords and addresses:** saved and filled in, encrypted with the computer's own protection
+- **Privacy:** ad and tracker blocking, HTTPS-only, encrypted DNS, dangerous-site warnings, Yard Recall keeps page words on the computer only and never banking or sign-in pages ([privacy promise](https://yardbrowser.com/privacy))
+- **Yard Search:** a search window while you type, with filter chips, switching to open tabs, actions ("close other tabs"), sums, Peek previews, Recall ("the page about apples I saw today"), and Ask Yard answers with sources using your own Claude, ChatGPT or Gemini key
+- **AI assistant** side panel: summarise, explain, compare tabs, write captions and customer replies; translate pages
+- **For businesses:** AISmartBooking, WhatsApp and Instagram beside any page, Work mode for staff, bank and WiPay shortcuts
+- **Your country:** news (with pictures), banks, local search and currency follow your country: Trinidad and Tobago, Jamaica, Barbados, Guyana, Saint Lucia, plus basics for the Bahamas, Dominican Republic and Puerto Rico
+- **Chrome extensions** from the Chrome Web Store
+- **Automatic updates** from GitHub Releases
+
+## Android app (test builds)
+
+In `android/`. Tabs, private tabs, a start page with local news, weather and
+bank shortcuts, bookmarks, history, downloads, find in page, desktop site,
+add to home screen and strict tracking protection. Every push builds it with
+the newest Firefox engine, checks it on an emulator, and puts test APKs on
+the [android-test release](https://github.com/salonsky/yard-browser/releases/tag/android-test).
+Google Play builds are signed with secrets kept in GitHub, never in this repo.
 
 ## Design: Yard Signature
 
@@ -32,7 +36,7 @@ Midnight Obsidian `#0B0E16`, Deep Indigo `#171D2D`, Champagne Gold `#D9B77C` (us
 ## Known limits
 
 - Not signed yet, so Windows shows a "Windows protected your PC" screen: choose *More info*, then *Run anyway*.
-- No Chrome import, AI search or sidebar yet. These come in the next phases.
+- The Android app doesn't have Ask Yard or website notifications yet. An iPhone app comes later.
 
 ## Run it
 
@@ -42,6 +46,8 @@ npm start
 ```
 
 ## Build installers
+
+Android: `cd android && ./gradlew assembleDebug` (needs JDK 21 and the Android SDK).
 
 Every push to `main` builds Windows, Mac and Linux installers (see Actions, Artifacts).
 Bumping `version` in `package.json` and pushing also publishes them to GitHub Releases.

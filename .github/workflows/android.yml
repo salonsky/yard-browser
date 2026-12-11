@@ -91,7 +91,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: yard-android
-          path: out/
+          path: out/*.apk
+          retention-days: 30
+
+      # The signed app bundle on its own, to upload to Google Play.
+      - uses: actions/upload-artifact@v7
+        if: hashFiles('out/*.aab') != ''
+        with:
+          name: yard-for-google-play
+          path: out/*.aab
           retention-days: 30
 
   emulator:
