@@ -429,14 +429,13 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
         }
         if (s.image.isNotEmpty()) Pictures.load(act, s.image, act.dp(104)) { b -> if (b != null) thumb.setImageBitmap(b) }
         else thumb.setImageResource(R.drawable.ic_news_small).also { thumb.imageTintList = android.content.res.ColorStateList.valueOf(pal.accent); thumb.setPadding(act.dp(14), act.dp(14), act.dp(14), act.dp(14)) }
-        val c = YardData.country(app.prefs.country)
         val texts = act.column(
-            act.eyebrow("Today in ${c.short} · ${listOf(s.source, ago(s.date)).filter { it.isNotBlank() }.joinToString(" · ")}", pal.accent),
+            act.eyebrow(listOf("Today", s.source, ago(s.date)).filter { it.isNotBlank() }.joinToString(" · "), pal.accent).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
             act.label(s.title, pal, 14f, pal.text, bold = true, lines = 2).apply { layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(3) } },
         ).apply { layoutParams = lp(0, WRAP, 1f) }
         val more = act.column(
             act.icon(R.drawable.ic_chevron, pal, pal.accent, 18).apply { rotation = 90f; (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL },
-            act.label("More news", pal, 11f, pal.accent, bold = true).apply { gravity = Gravity.CENTER_HORIZONTAL },
+            act.label("More news", pal, 11f, pal.accent, bold = true).apply { gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(WRAP, WRAP) },
         ).apply {
             gravity = Gravity.CENTER
             setPadding(act.dp(10), act.dp(6), act.dp(4), act.dp(6))
