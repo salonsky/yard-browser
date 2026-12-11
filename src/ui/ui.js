@@ -477,7 +477,8 @@ function openPick(item, how = '') {
 }
 
 let handoffAt = 0;
-address.addEventListener('focus', () => { if (!sug.shown) sug.filter = 'all'; if (Date.now() - handoffAt > 800) address.select(); $('sec').hidden = true; $('field').classList.remove('has-sec'); });
+address.addEventListener('focus', () => { if (!sug.shown) sug.filter = 'all'; // Getting the keyboard back mid-typing must not select (and so replace) what was typed.
+  if (!sug.shown && Date.now() - handoffAt > 800) address.select(); $('sec').hidden = true; $('field').classList.remove('has-sec'); });
 address.addEventListener('input', (e) => {
   updateSuggestions(/^insert(Text|CompositionText|FromPaste)?$/.test(e.inputType || '') && e.inputType !== 'insertFromPaste');
 });

@@ -2171,10 +2171,24 @@ function typeSearch(payload) {
     query, items, selected: Number(payload.selected), engine: engine.name, first, filter: typingFilter,
   });
   updateCard(query);
+  keepTyping();
   if (first) {
     captureBehind().then((snap) => { if (snap && searchOpen) toOverlay('search:snapshot', snap); });
     push();
   }
+}
+
+// Showing the search window can take the keyboard away from the address bar
+// (seen on Windows), so the next letters went nowhere. Give it straight back
+// while the person is typing, but never take focus from another program.
+function keepTyping() {
+  const back = () => {
+    if (!win || win.isDestroyed() || !searchOpen || searchMode !== 'typing') return;
+    if (win.isFocused() && !win.webContents.isFocused()) win.webContents.focus();
+  };
+  back();
+  setTimeout(back, 0);
+  setTimeout(back, 80);
 }
 
 // ---- instant answers while typing
