@@ -7,6 +7,7 @@ const {
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
+const sessionCookies = require('./sessionCookies');
 const { pathToFileURL } = require('url');
 const { Store } = require('./store');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
@@ -1774,6 +1775,44 @@ const canEncrypt = () => encryptionReady
   && !(process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text');
 const aiCanStore = () => canEncrypt();
 
+// ---- sign-ins that last until the browser closes (see sessionCookies.js)
+
+const cookieFile = () => path.join(app.getPath('userData'), 'session-cookies.bin');
+let cookieTimer = null;
+let cookiesSavedForQuit = false;
+
+async function saveSessionCookies() {
+  const ses = session.defaultSession;
+  try { await ses.cookies.flushStore(); } catch (_) {}
+  try {
+    if (!getSettings().restoreTabs || !canEncrypt()) { fs.rmSync(cookieFile(), { force: true }); return; }
+    const data = safeStorage.encryptString(sessionCookies.pack(await ses.cookies.get({})));
+    const tmp = cookieFile() + '.tmp';
+    fs.writeFileSync(tmp, data);
+    fs.renameSync(tmp, cookieFile());
+  } catch (_) {}
+}
+
+// Saved a few seconds after any sign-in changes, so turning the computer
+// off (or a power cut) doesn't lose it.
+function scheduleCookieSave() {
+  clearTimeout(cookieTimer);
+  cookieTimer = setTimeout(saveSessionCookies, 4000);
+}
+
+async function restoreSessionCookies() {
+  try {
+    if (!getSettings().restoreTabs || !canEncrypt() || !fs.existsSync(cookieFile())) return;
+    const list = sessionCookies.unpack(safeStorage.decryptString(fs.readFileSync(cookieFile())));
+    const ses = session.defaultSession;
+    await Promise.all(list.map((c) => ses.cookies.set(sessionCookies.toSetDetails(c)).catch(() => {})));
+  } catch (_) {}
+}
+
+function watchCookies() {
+  session.defaultSession.cookies.on('changed', () => scheduleCookieSave());
+}
+
 function aiSettingsPayload() {
   const d = aiData();
   const providers = Object.entries(ai.PROVIDERS).map(([id, p]) => {
@@ -3354,6 +3393,8 @@ function setupIpc() {
     const ses = session.defaultSession;
     await ses.clearCache();
     await ses.clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'shadercache', 'websql'] });
+    clearTimeout(cookieTimer);
+    try { fs.rmSync(cookieFile(), { force: true }); } catch (_) {}
     return true;
   });
   handle('bookmark:remove', (url) => {
@@ -3692,6 +3733,9 @@ function createWindow() {
   win.on('leave-full-screen', layout);
   win.on('page-title-updated', (e) => e.preventDefault());
   // Save the open tabs before the window takes them down.
+  // Windows is shutting down or signing out: save sign-ins straight away.
+  win.on('query-session-end', () => { saveSessionCookies(); });
+  win.on('session-end', () => { saveSessionCookies(); });
   win.on('close', () => {
     clearTimeout(sessionTimer); saveSession(); sessionLocked = true;
     if (windowStore) {
@@ -3778,6 +3822,9 @@ app.whenReady().then(async () => {
   });
 
   hardenSession();
+  // Sign-ins kept from last time go back before any tab loads.
+  await restoreSessionCookies();
+  watchCookies();
   exts = extensionsLib.setup({
     getWindow: () => win,
     createTab: (url, activate) => createTab(url || NEWTAB_URL, activate),
@@ -3801,6 +3848,15 @@ app.whenReady().then(async () => {
   setTimeout(queueBookmarkIcons, 8 * 1000);
   setInterval(updateThreats, 3 * 3600 * 1000);
   initUpdates();
+});
+
+// Save sign-ins once more before Yard closes (at most a second's wait).
+app.on('before-quit', (event) => {
+  if (cookiesSavedForQuit) return;
+  event.preventDefault();
+  cookiesSavedForQuit = true;
+  clearTimeout(cookieTimer);
+  Promise.race([saveSessionCookies(), new Promise((r) => setTimeout(r, 1000))]).finally(() => app.quit());
 });
 
 app.on('before-quit', () => {
