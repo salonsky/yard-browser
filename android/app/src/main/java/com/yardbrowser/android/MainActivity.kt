@@ -252,7 +252,6 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(2) }
         }).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            translationY = -dp(10).toFloat()
             contentDescription = "Yard Search"
             isClickable = true
             setOnClickListener { v -> v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); openSearch("") }

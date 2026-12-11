@@ -45,8 +45,8 @@ class Palette(val dark: Boolean, val private: Boolean = false) {
     val danger = pick(0xFFB5442F, 0xFFE58A7B, 0xFFF0A0B0)
     val privateTint = pick(0xFF6B57A8, 0xFFB7A0F5, 0xFFC6ADFF)
     /** The main button: navy with champagne text, lavender in private. */
-    val primary = if (private) 0xFFC7B1F7.toInt() else navy
-    val onPrimary = if (private) 0xFF241A37.toInt() else 0xFFF4E1BF.toInt()
+    val primary = pick(0xFF142134, 0xFFE1C28B, 0xFFC7B1F7)
+    val onPrimary = pick(0xFFF4E1BF, 0xFF101620, 0xFF241A37)
 
     companion object {
         fun isDark(ctx: Context, theme: String) = when (theme) {
