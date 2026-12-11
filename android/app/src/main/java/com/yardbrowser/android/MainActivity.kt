@@ -786,7 +786,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun dialog(): AlertDialog.Builder = AlertDialog.Builder(
-        this, if (pal.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+        this, if (pal.dark || pal.private) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
     )
 
     // ---- files

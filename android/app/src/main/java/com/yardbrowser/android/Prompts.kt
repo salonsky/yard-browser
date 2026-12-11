@@ -26,7 +26,7 @@ class Prompts(private val act: MainActivity) : PromptDelegate {
     private val pal get() = act.pal
 
     private fun builder(): AlertDialog.Builder = AlertDialog.Builder(
-        act, if (pal.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+        act, if (pal.dark || pal.private) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
     )
 
     /** Shows a dialog for a prompt; the page can also close it itself. */
@@ -179,7 +179,7 @@ class Prompts(private val act: MainActivity) : PromptDelegate {
         Regex("(\\d{2}):(\\d{2})").find(def)?.let { m ->
             cal.set(Calendar.HOUR_OF_DAY, m.groupValues[1].toInt()); cal.set(Calendar.MINUTE, m.groupValues[2].toInt())
         }
-        val theme = if (pal.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+        val theme = if (pal.dark || pal.private) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
         fun pickTime(prefix: String) {
             TimePickerDialog(act, theme, { _, h, min ->
                 finish(prompt.confirm(prefix + String.format(Locale.US, "%02d:%02d", h, min)))

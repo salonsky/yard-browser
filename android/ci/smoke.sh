@@ -51,6 +51,10 @@ sleep 2
 tap "Search or type an address"
 sleep 3
 shot 03-search-empty
+adb shell input text "yout"
+sleep 5
+shot 03b-search-yout
+adb shell input keyevent KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL
 adb shell input text "12x8"
 sleep 3
 shot 04-search-sum

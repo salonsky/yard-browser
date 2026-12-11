@@ -16,7 +16,11 @@ import java.security.MessageDigest
 /** Yard's own small web requests: news feeds, pictures, weather, suggestions. */
 object Net {
     private val main = Handler(Looper.getMainLooper())
-    private const val UA = "Mozilla/5.0 (Linux; Android) YardBrowser/Android"
+    /** Asks as the Firefox engine Yard runs on (some sites refuse unknown browsers). */
+    private val UA: String by lazy {
+        runCatching { org.mozilla.geckoview.GeckoSession.getDefaultUserAgent() }.getOrNull()
+            ?: "Mozilla/5.0 (Android 14; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0"
+    }
 
     fun ui(block: () -> Unit) = main.post(block)
 
@@ -31,7 +35,7 @@ object Net {
                     connectTimeout = timeout; readTimeout = timeout
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", UA)
-                    setRequestProperty("Accept", "*/*")
+                    setRequestProperty("Accept", "application/json, application/xml, text/xml, image/*, */*;q=0.8")
                 }
                 val code = c.responseCode
                 if (code in 300..399 && hops < 4) {
@@ -60,11 +64,17 @@ object Net {
 
     /** Search suggestions (OpenSearch format: ["typed", ["one", "two"]]). */
     fun suggestions(engine: Engine, q: String): List<String> {
-        val s = text(engine.suggest + java.net.URLEncoder.encode(q, "UTF-8")) ?: return emptyList()
-        return runCatching {
-            val a = JSONArray(s).getJSONArray(1)
-            (0 until minOf(a.length(), 6)).map { a.getString(it) }
-        }.getOrDefault(emptyList())
+        fun from(url: String): List<String> {
+            val s = text(url + java.net.URLEncoder.encode(q, "UTF-8")) ?: return emptyList()
+            return runCatching {
+                val a = JSONArray(s).getJSONArray(1)
+                (0 until minOf(a.length(), 6)).map { a.getString(it) }
+            }.getOrDefault(emptyList())
+        }
+        // If the chosen engine says no, DuckDuckGo's suggestions stand in.
+        return from(engine.suggest).ifEmpty {
+            if (engine.suggest.contains("duckduckgo")) emptyList() else from("https://ac.duckduckgo.com/ac/?type=list&q=")
+        }
     }
 }
 

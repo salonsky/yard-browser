@@ -245,6 +245,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
         // All: the most likely thing first.
         if (sum != null) answerCard(Calc.format(sum), q)
         if (isAddress) row(R.drawable.ic_globe, prettyUrl(url), "Open this site") { openUrl(url) }
+        else knownSite(ql)?.let { (site, name) -> row(R.drawable.ic_globe, site, "Open $name") { openUrl("https://$site/") } }
 
         val top = (tabs.map { Triple(it.url, it.title, "tab") } + marks.map { Triple(it.url, it.title, "saved") } + visits.map { Triple(it.url, it.title, "history") })
             .firstOrNull { (u, t, _) ->
@@ -289,6 +290,23 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
         if (!private) suggestionsLater(mySeq, q, asQuestions = false)
         if (!question && !private && sum == null && q.length > 2) askRow()
         if (private) hint("Private: no history or personal suggestions, and nothing you type here is kept.")
+    }
+
+    /**
+     * Well-known sites, so "yout" offers youtube.com even before there's any
+     * history: popular sites plus the banks and news of your country.
+     */
+    private fun knownSite(ql: String): Pair<String, String>? {
+        if (ql.length < 2 || ql.contains(' ')) return null
+        val c = country()
+        val sites = listOf(
+            "youtube.com" to "YouTube", "google.com" to "Google", "facebook.com" to "Facebook", "instagram.com" to "Instagram",
+            "web.whatsapp.com" to "WhatsApp", "mail.google.com" to "Gmail", "gmail.com" to "Gmail", "tiktok.com" to "TikTok",
+            "netflix.com" to "Netflix", "amazon.com" to "Amazon", "wikipedia.org" to "Wikipedia", "x.com" to "X",
+            "outlook.com" to "Outlook", "linkedin.com" to "LinkedIn", "chatgpt.com" to "ChatGPT", "claude.ai" to "Claude",
+            "perplexity.ai" to "Perplexity", "spotify.com" to "Spotify", "ebay.com" to "eBay", "paypal.com" to "PayPal",
+        ) + c.banks.map { hostOf(it.url).removePrefix("www.") to it.name } + c.news.map { hostOf(it.url).removePrefix("www.") to it.name }
+        return sites.firstOrNull { (h, n) -> h.startsWith(ql) || h.removePrefix("web.").removePrefix("mail.").startsWith(ql) || n.lowercase().startsWith(ql) }
     }
 
     /** The search engine's suggestions, added when they arrive (old ones are dropped). */
