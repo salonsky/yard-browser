@@ -33,6 +33,11 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
     private val weatherBox = FrameLayout(act)
     private val newsBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
     private val newsHead = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+    /** "Today" strip at the top: the newest headlines, so people know the news is further down. */
+    private val brief = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
+    private var briefStories: List<Story> = emptyList()
+    private var briefIndex = 0
+    private val briefTick = Runnable { rotateBrief() }
     private val countryLine = TextView(act)
     private var newsAt = 0L
     private var newsCountry = ""
@@ -110,6 +115,7 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
             ),
         )
         body.addView(head, lp(MATCH, WRAP).apply { topMargin = act.dp(4); bottomMargin = act.dp(18) })
+        body.addView(brief, lp(MATCH, WRAP).apply { bottomMargin = act.dp(14) })
         body.addView(hero(), lp(MATCH, WRAP))
         body.addView(act.sectionHead("Quick access", pal, "Edit") { editTiles() })
         body.addView(tiles, lp(MATCH, WRAP))
@@ -354,6 +360,7 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
         val c = YardData.country(code)
         val on = app.prefs.showNews && c.news.isNotEmpty()
         newsHead.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) { brief.visibility = View.GONE; removeCallbacks(briefTick) }
         newsBox.visibility = if (on) View.VISIBLE else View.GONE
         if (!on) return
         if (newsCountry != code) {
@@ -385,9 +392,76 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
     private fun drawNews(list: List<Story>, fromSave: Boolean) {
         if (list.isEmpty()) return
         newsBox.removeAllViews()
+        if (!private) setBrief(list)
         val lead = list.firstOrNull { it.image.isNotEmpty() } ?: list.first()
         newsBox.addView(leadCard(lead))
         list.filter { it !== lead }.forEach { newsBox.addView(storyRow(it)) }
+    }
+
+    // ---- the "Today" strip at the top of the page
+
+    private fun setBrief(list: List<Story>) {
+        briefStories = list.sortedByDescending { it.date }.take(3)
+        briefIndex = 0
+        removeCallbacks(briefTick)
+        if (briefStories.isEmpty()) { brief.visibility = View.GONE; return }
+        drawBrief(animate = false)
+        // The top three headlines take turns, unless the phone asks for less motion.
+        if (briefStories.size > 1 && !act.reduceMotion()) postDelayed(briefTick, 6000)
+    }
+
+    private fun rotateBrief() {
+        if (!isAttachedToWindow || briefStories.size < 2) return
+        briefIndex = (briefIndex + 1) % briefStories.size
+        drawBrief(animate = true)
+        postDelayed(briefTick, 6000)
+    }
+
+    private fun drawBrief(animate: Boolean) {
+        val s = briefStories[briefIndex]
+        brief.removeAllViews()
+        val thumb = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = round(pal.soft, act.dp(12).toFloat())
+            clipToOutline = true
+            layoutParams = lp(act.dp(52), act.dp(52)).apply { marginEnd = act.dp(12) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        if (s.image.isNotEmpty()) Pictures.load(act, s.image, act.dp(104)) { b -> if (b != null) thumb.setImageBitmap(b) }
+        else thumb.setImageResource(R.drawable.ic_news_small).also { thumb.imageTintList = android.content.res.ColorStateList.valueOf(pal.accent); thumb.setPadding(act.dp(14), act.dp(14), act.dp(14), act.dp(14)) }
+        val c = YardData.country(app.prefs.country)
+        val texts = act.column(
+            act.eyebrow("Today in ${c.short} · ${listOf(s.source, ago(s.date)).filter { it.isNotBlank() }.joinToString(" · ")}", pal.accent),
+            act.label(s.title, pal, 14f, pal.text, bold = true, lines = 2).apply { layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(3) } },
+        ).apply { layoutParams = lp(0, WRAP, 1f) }
+        val more = act.column(
+            act.icon(R.drawable.ic_chevron, pal, pal.accent, 18).apply { rotation = 90f; (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL },
+            act.label("More news", pal, 11f, pal.accent, bold = true).apply { gravity = Gravity.CENTER_HORIZONTAL },
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(act.dp(10), act.dp(6), act.dp(4), act.dp(6))
+            background = ripple(act, pal, null, act.dp(14).toFloat())
+            contentDescription = "Go to all local news"
+            setOnClickListener { smoothScrollTo(0, newsHead.top - act.dp(8)) }
+        }
+        brief.addView(thumb); brief.addView(texts); brief.addView(more)
+        brief.setPadding(act.dp(10), act.dp(10), act.dp(8), act.dp(10))
+        brief.background = ripple(act, pal, round(pal.surface, act.dp(18).toFloat(), act.dp(1), pal.line), act.dp(18).toFloat())
+        brief.elevation = act.dp(1).toFloat()
+        brief.contentDescription = "Top story: ${s.title}"
+        brief.setOnClickListener { act.open(s.link) }
+        brief.visibility = View.VISIBLE
+        if (animate) { texts.alpha = 0f; thumb.alpha = 0f; texts.animate().alpha(1f).setDuration(350).start(); thumb.animate().alpha(1f).setDuration(350).start() }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(briefTick)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (briefStories.size > 1 && !act.reduceMotion()) { removeCallbacks(briefTick); postDelayed(briefTick, 6000) }
     }
 
     private fun meta(s: Story) = listOf(s.source, ago(s.date)).filter { it.isNotBlank() }.joinToString(" · ")

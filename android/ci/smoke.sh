@@ -36,6 +36,11 @@ sleep 30
 tap "Wait" || true
 sleep 2
 shot 01-home
+tap "Go to all local news"
+sleep 3
+shot 01b-more-news
+adb shell input swipe 540 500 540 1900 300
+sleep 2
 adb shell input swipe 540 1800 540 500 400
 sleep 4
 shot 02-home-lower
