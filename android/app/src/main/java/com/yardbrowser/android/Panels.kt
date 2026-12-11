@@ -110,6 +110,27 @@ class Panels(private val act: MainActivity) {
             setPadding(act.dp(6), 0, act.dp(6), act.dp(6))
         })
         val list = if (showPrivate) priv else normal
+        if (showPrivate && app.privateLocked && priv.isNotEmpty()) {
+            // Locked: the private tabs aren't shown until unlocked.
+            p.list.addView(act.column(
+                act.icon(R.drawable.ic_lock, pal, pal.accent, 36).apply { (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL },
+                act.label("${priv.size} private ${if (priv.size == 1) "tab is" else "tabs are"} locked", pal, 17f, pal.text, bold = true).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(12) }
+                },
+                act.label("Unlock", pal, 15f, pal.onPrimary, bold = true).apply {
+                    gravity = Gravity.CENTER
+                    background = ripple(act, pal, round(pal.primary, act.dp(15).toFloat()), act.dp(15).toFloat())
+                    layoutParams = lp(MATCH, act.dp(50)).apply { topMargin = act.dp(18) }
+                    contentDescription = "Unlock private tabs"
+                    setOnClickListener { act.unlockPrivate { act.closePanel(); tabs(true) } }
+                },
+            ).apply {
+                setPadding(act.dp(24), act.dp(28), act.dp(24), act.dp(24))
+                background = round(pal.surface, act.dp(20).toFloat(), act.dp(1), pal.line)
+            }, lp(MATCH, WRAP).apply { setMargins(act.dp(4), act.dp(10), act.dp(4), 0) })
+            act.showPanel(p.root)
+            return
+        }
         val grid = GridLayout(act).apply { columnCount = 2 }
         val w = (act.resources.displayMetrics.widthPixels - act.dp(24)) / 2
         list.forEach { t -> grid.addView(tabCard(t, w)) }
@@ -374,6 +395,10 @@ class Panels(private val act: MainActivity) {
         }
         toggleRow(p, "Secure connections only", "Only open sites that use https. Private tabs always do.", prefs.httpsOnly) {
             prefs.httpsOnly = it; act.settingsChanged(false)
+        }
+        toggleRow(p, "Lock private tabs", "When you leave your private tabs, they lock. Open them again with your fingerprint, face or phone PIN.", prefs.lockPrivate) {
+            prefs.lockPrivate = it
+            if (!it) app.privateLocked = false
         }
         choiceRow(p, "Clear browsing data", "History, cookies, saved site data, cache") { clearData() }
 

@@ -106,7 +106,8 @@ back
 adb shell am start -W -n $ACT
 sleep 4
 
-# Private space.
+# Private space (with a phone PIN set, so private tabs can lock).
+adb shell locksettings set-pin 1234
 tap "Menu"
 sleep 2
 tap "Private tab"
@@ -122,6 +123,23 @@ shot 16-private-tabs
 back
 tap "Return to normal browsing"
 sleep 5
+
+# Leaving private tabs locked them: the tabs screen shows a lock, and the PIN opens them.
+tap "Tabs"
+sleep 3
+tap "Private · 1"
+sleep 3
+shot 16b-private-locked
+tap "Unlock private tabs"
+sleep 3
+shot 16c-unlock-prompt
+adb shell input text 1234
+adb shell input keyevent 66
+sleep 4
+shot 16d-private-unlocked
+back
+adb shell locksettings clear --old 1234
+sleep 2
 
 # Dark mode (Yard follows the phone by default).
 adb shell cmd uimode night yes

@@ -58,7 +58,7 @@ import org.mozilla.geckoview.WebRequestError
 import org.mozilla.geckoview.WebResponse
 import java.net.URLEncoder
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     val app: YardApp get() = YardApp.app
     lateinit var pal: Palette; private set
 
@@ -119,6 +119,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving Yard locks the private tabs.
+        if (!isChangingConfigurations) lockPrivateNow()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (app.privateLocked && app.current?.private == true) {
+            showLockCover()
+            app.current?.let { t -> unlockPrivate { select(t) } }
+        }
     }
 
     override fun onPause() {
@@ -362,6 +376,7 @@ class MainActivity : ComponentActivity() {
     // ---- tabs
 
     fun newTab(private: Boolean, select: Boolean, url: String? = null, session: GeckoSession? = null): Tab {
+        // While private tabs are locked, opening a new one asks to unlock first (see select).
         val t = app.makeTab(private, session ?: app.newSession(private))
         app.tabs.add(t)
         attach(t)
@@ -374,6 +389,10 @@ class MainActivity : ComponentActivity() {
 
     fun select(t: Tab, tries: Int = 0) {
         val prev = app.current
+        // Locked private tabs open only after fingerprint, face or phone PIN.
+        if (t.private && app.privateLocked && tries == 0) { unlockPrivate { select(t) }; return }
+        // Leaving the private tabs for a normal one locks them.
+        if (prev != null && prev.private && !t.private) lockPrivateNow()
         if (prev != null && prev !== t && !prev.home) capture(prev)
         app.current = t
         // Private tabs have their own colours: rebuild the screen in them.
@@ -392,6 +411,85 @@ class MainActivity : ComponentActivity() {
         showPageOrHome()
         refreshBars()
         updateTabCount()
+        secureScreen(t.private)
+    }
+
+    // ---- locking private tabs
+
+    private fun lockReady(): Boolean =
+        androidx.biometric.BiometricManager.from(this).canAuthenticate(LOCK_AUTH) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+
+    /** Locks the private tabs (when the setting is on and there are any). */
+    fun lockPrivateNow() {
+        if (app.prefs.lockPrivate && app.tabs.any { it.private } && lockReady()) app.privateLocked = true
+    }
+
+    /** Asks for fingerprint, face or the phone's PIN, then carries on. */
+    fun unlockPrivate(then: () -> Unit) {
+        if (!app.privateLocked || !app.tabs.any { it.private }) { app.privateLocked = false; then(); return }
+        if (!lockReady()) {
+            // The phone has no screen lock any more: nothing to unlock with.
+            app.privateLocked = false
+            notify("Set a screen lock on your phone to keep private tabs locked.")
+            then(); return
+        }
+        val prompt = androidx.biometric.BiometricPrompt(this, androidx.core.content.ContextCompat.getMainExecutor(this),
+            object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                    app.privateLocked = false
+                    hideLockCover()
+                    then()
+                }
+            })
+        prompt.authenticate(
+            androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Unlock private tabs")
+                .setSubtitle("Use your fingerprint, face or phone PIN")
+                .setAllowedAuthenticators(LOCK_AUTH)
+                .build()
+        )
+    }
+
+    /** Keeps private pages out of screenshots and the recent-apps preview. */
+    private fun secureScreen(on: Boolean) {
+        if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    private var lockCover: View? = null
+
+    /** Covers a private tab that was locked while Yard was in the background. */
+    private fun showLockCover() {
+        if (lockCover != null) return
+        val unlock = label("Unlock", pal, 15f, pal.onPrimary, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = ripple(this@MainActivity, pal, round(pal.primary, dp(15).toFloat()), dp(15).toFloat())
+            layoutParams = lp(MATCH, dp(52)).apply { topMargin = dp(22) }
+            contentDescription = "Unlock private tabs"
+            setOnClickListener { app.current?.let { t -> unlockPrivate { select(t) } } }
+        }
+        val leave = label("Go to normal tabs", pal, 14f, pal.muted).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(14))
+            setOnClickListener { hideLockCover(); backToNormal() }
+        }
+        val box = column(
+            icon(R.drawable.ic_lock, pal, pal.accent, 44).apply { (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL },
+            label("Private tabs are locked", pal, 22f, pal.text, bold = true).apply { gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(16) } },
+            label("Use your fingerprint, face or phone PIN to open them.", pal, 14f, pal.muted, lines = 0).apply { gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(6) } },
+            unlock, leave,
+        ).apply { setPadding(dp(32), 0, dp(32), 0); gravity = Gravity.CENTER_VERTICAL }
+        val cover = FrameLayout(this).apply {
+            setBackgroundColor(pal.bg)
+            isClickable = true
+            addView(box, flp(MATCH, WRAP, Gravity.CENTER))
+        }
+        lockCover = cover
+        root.addView(cover, flp(MATCH, MATCH))
+    }
+
+    private fun hideLockCover() {
+        lockCover?.let { root.removeView(it) }
+        lockCover = null
     }
 
     private fun restyle(private: Boolean) {
@@ -405,6 +503,7 @@ class MainActivity : ComponentActivity() {
         val i = app.tabs.indexOf(t)
         if (i < 0) return
         app.tabs.removeAt(i)
+        if (app.tabs.none { it.private }) app.privateLocked = false
         if (gecko.session === t.session) gecko.releaseSession()
         t.session.close()
         if (app.current === t) {
@@ -1075,6 +1174,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** parent value for a tab opened from another app's link. */
         const val FROM_APP = -1L
+        /** Fingerprint or face, or the phone's PIN, pattern or password. */
+        const val LOCK_AUTH = androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
         val WEB_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript", "resource", "moz-extension", "view-source", "chrome")
     }
 }

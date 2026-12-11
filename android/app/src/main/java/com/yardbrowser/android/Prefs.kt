@@ -51,6 +51,10 @@ class Prefs(ctx: Context) {
     var hiddenSites: Set<String>
         get() = p.getStringSet("hiddenSites", emptySet())!!
         set(v) { p.edit().putStringSet("hiddenSites", v).apply() }
+    /** Private tabs lock when you leave them; fingerprint, face or phone PIN opens them. */
+    var lockPrivate: Boolean
+        get() = p.getBoolean("lockPrivate", true)
+        set(v) { p.edit().putBoolean("lockPrivate", v).apply() }
     var welcomed: Boolean
         get() = p.getBoolean("welcomed", false)
         set(v) { p.edit().putBoolean("welcomed", v).apply() }

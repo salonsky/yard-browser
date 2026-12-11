@@ -43,6 +43,8 @@ class YardApp : Application() {
     var current: Tab? = null
     private var nextId = 1L
     var restored = false
+    /** Private tabs are locked until the person unlocks them. */
+    var privateLocked = false
 
     override fun onCreate() {
         super.onCreate()
