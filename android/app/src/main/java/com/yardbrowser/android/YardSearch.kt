@@ -30,6 +30,8 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
     private val handler = Handler(Looper.getMainLooper())
     private var seq = 0
     private var firstAction: (() -> Unit)? = null
+    /** Where the search engine's suggestions go: right under "Search with …". */
+    private var suggestAt = -1
     private val chipRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
     private val list = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
     private val input = EditText(act)
@@ -147,7 +149,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
         })
     }
 
-    private fun row(icon: Int, title: String, sub: String?, trail: Int? = R.drawable.ic_arrow, tint: Int = pal.accent, onClick: () -> Unit) {
+    private fun row(icon: Int, title: String, sub: String?, trail: Int? = R.drawable.ic_arrow, tint: Int = pal.accent, at: Int = -1, onClick: () -> Unit) {
         val first = firstAction == null
         if (first) firstAction = onClick
         val ri = act.icon(icon, pal, tint, 20).apply {
@@ -165,7 +167,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
         r.background = ripple(act, pal, if (first && query().isNotEmpty()) round(pal.soft, act.dp(14).toFloat()) else null, act.dp(14).toFloat())
         r.contentDescription = listOfNotNull(title, sub).joinToString(", ")
         r.setOnClickListener { onClick() }
-        list.addView(r)
+        if (at in 0..list.childCount) list.addView(r, at) else list.addView(r)
     }
 
     private fun hint(text: String) {
@@ -196,6 +198,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
     private fun draw() {
         list.removeAllViews()
         firstAction = null
+        suggestAt = -1
         val mySeq = ++seq
         val q = query()
         if (q.isEmpty()) { drawEmpty(); return }
@@ -236,6 +239,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
             "Web" -> {
                 if (isAddress) row(R.drawable.ic_globe, prettyUrl(url), "Open this site") { openUrl(url) }
                 row(R.drawable.ic_search, q, "Search with ${engine().name}") { web(q) }
+                suggestAt = list.childCount
                 if (!private) suggestionsLater(mySeq, q, asQuestions = false)
                 if (private) hint("Private: nothing you type here is kept, and search suggestions are off.")
                 return
@@ -287,6 +291,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
 
         heading("Search the web")
         row(R.drawable.ic_search, q, "Search with ${engine().name}") { web(q) }
+        suggestAt = list.childCount
         if (!private) suggestionsLater(mySeq, q, asQuestions = false)
         if (!question && !private && sum == null && q.length > 2) askRow()
         if (private) hint("Private: no history or personal suggestions, and nothing you type here is kept.")
@@ -321,6 +326,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
                     if (mySeq != seq || !root.isAttachedToWindow) return@ui
                     got.filter { !it.equals(q, true) }.take(5).forEach { s ->
                         if (asQuestions) row(R.drawable.ic_spark, s, "Ask Yard") { ask(s) }
+                        else if (suggestAt >= 0) row(R.drawable.ic_search, s, null, R.drawable.ic_arrow, pal.muted, at = suggestAt++) { web(s) }
                         else row(R.drawable.ic_search, s, null, R.drawable.ic_arrow, pal.muted) { web(s) }
                     }
                 }
