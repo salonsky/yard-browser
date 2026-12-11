@@ -292,7 +292,7 @@ class Panels(private val act: MainActivity) {
         val sw = Switch(act).apply {
             isChecked = value
             thumbTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(pal.accent, pal.muted))
-            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(pal.accentSoft, pal.line))
+            trackTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(pal.goldSoft, pal.line))
             setOnCheckedChangeListener { _, on -> onChange(on) }
             contentDescription = title
         }
