@@ -1,10 +1,14 @@
 /* Start page: Yard Signature. Always drawn over the dusk wallpaper, so it
    uses ivory text in both themes. */
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; overflow: hidden; }
+/* The page scrolls (the news can run below the fold); the dusk picture
+   stays put behind it. */
+html { height: 100%; }
+html, body { margin: 0; overflow-x: hidden; }
 body {
+  min-height: 100%;
   display: flex; flex-direction: column;
-  background: #0B0E16 url(dusk.svg) center 62% / cover no-repeat;
+  background: #0B0E16 url(dusk.svg) center 62% / cover no-repeat fixed;
   color: #F6F3EB;
   font: 14px var(--font-body);
   -webkit-font-smoothing: antialiased;
@@ -22,7 +26,7 @@ body {
 .place i { font-style: normal; margin: 0 8px; color: rgba(246, 243, 235, 0.35); }
 .place[hidden] { display: none; }
 
-main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 24px 6vh; }
+main { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: 0 24px 6vh; }
 .date { margin: 0 0 6px; font: 500 11.5px var(--font-body); letter-spacing: 0.22em; text-transform: uppercase; color: #D9B77C; }
 .time { margin: 0; font: 200 clamp(64px, 10vw, 112px)/1 var(--font-display); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .time small { margin-left: 10px; font: 400 16px var(--font-body); letter-spacing: 0.12em; color: rgba(246, 243, 235, 0.6); vertical-align: 0.35em; }
@@ -149,3 +153,6 @@ main { flex: 1; display: flex; flex-direction: column; align-items: center; just
 .news li.lead + li a { border-top: 1px solid rgba(246, 243, 235, 0.06); }
 @media (prefers-reduced-motion: reduce) { .news li .pic img { transition: none; transform: none; } .news li .pic.loading::after { animation: none; } }
 .news li .pic.instant img { transition: none; }
+
+/* A slim scrollbar that suits the dusk picture. */
+html { scrollbar-width: thin; scrollbar-color: rgba(246, 243, 235, 0.22) transparent; }
