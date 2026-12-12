@@ -91,6 +91,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private var lastScrollY = 0
     private var scrollRun = 0
     private var scrollQuietUntil = 0L
+    private var touchLastY = 0f
     private val barLabels = mutableListOf<View>()
     private lateinit var yMark: ImageView
     private val prompts by lazy { Prompts(this) }
@@ -228,7 +229,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         main.addView(topBar, lp(MATCH, WRAP))
 
         // Page area: the page sits on a rounded card, like the desktop app.
-        content = FrameLayout(this).apply {
+        // Watches the finger on the page (without taking it), so the bars make room
+        // even on sites that scroll a box inside the page rather than the page itself.
+        content = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { pageTouched(e); return super.dispatchTouchEvent(e) }
+        }.apply {
             background = round(pal.bg, dp(16).toFloat(), dp(1), pal.line)
             clipToOutline = true
         }
@@ -832,17 +837,29 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     // ---- bars that make room while you scroll
 
-    /** The page moved. Down a little way: make room. Up a little way: bring the bars back. */
+    /** Back at the top of the page: full bars again. */
     private fun pageScrolled(y: Int) {
-        val d = y - lastScrollY
         lastScrollY = y
-        if (y <= 8) { scrollRun = 0; setBarsSmall(false); return }
-        // The page changes size while the bars move; ignore the jolt that causes.
-        if (android.os.SystemClock.uptimeMillis() < scrollQuietUntil || d == 0) return
-        if ((d > 0) != (scrollRun > 0)) scrollRun = 0
-        scrollRun += d
-        if (scrollRun > 48) setBarsSmall(true)
-        else if (scrollRun < -48) setBarsSmall(false)
+        if (y <= 8) setBarsSmall(false)
+    }
+
+    /** Finger moving up the page (reading on): make room. Moving down: bring the bars back. */
+    private fun pageTouched(e: android.view.MotionEvent) {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { touchLastY = e.rawY; scrollRun = 0 }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> scrollRun = 0
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (e.pointerCount > 1) return   // pinching to zoom
+                val d = (touchLastY - e.rawY).toInt()
+                touchLastY = e.rawY
+                // The page moves under the finger while the bars change; ignore that jolt.
+                if (android.os.SystemClock.uptimeMillis() < scrollQuietUntil || d == 0) return
+                if ((d > 0) != (scrollRun > 0)) scrollRun = 0
+                scrollRun += d
+                if (scrollRun > dp(40)) setBarsSmall(true)
+                else if (scrollRun < -dp(40)) setBarsSmall(false)
+            }
+        }
     }
 
     fun setBarsSmall(small: Boolean, animate: Boolean = true) {
