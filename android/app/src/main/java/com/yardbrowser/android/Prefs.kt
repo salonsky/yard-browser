@@ -55,6 +55,10 @@ class Prefs(ctx: Context) {
     var lockPrivate: Boolean
         get() = p.getBoolean("lockPrivate", true)
         set(v) { p.edit().putBoolean("lockPrivate", v).apply() }
+    /** Scrolling down a page hides the address bar and shrinks the Yard bar. */
+    var hideBars: Boolean
+        get() = p.getBoolean("hideBars", true)
+        set(v) { p.edit().putBoolean("hideBars", v).apply() }
     var welcomed: Boolean
         get() = p.getBoolean("welcomed", false)
         set(v) { p.edit().putBoolean("welcomed", v).apply() }

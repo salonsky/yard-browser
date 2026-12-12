@@ -367,6 +367,10 @@ class Panels(private val act: MainActivity) {
         section(p, "Look")
         val themes = listOf("system" to "Same as phone", "dark" to "Dark", "light" to "Light")
         choiceRow(p, "Appearance", themes.first { it.first == prefs.theme }.second) { act.closePanel(); pickTheme() }
+        toggleRow(p, "More room while scrolling", "Scrolling down a page hides the address bar and makes the bottom bar smaller. Scroll up to bring them back.", prefs.hideBars) {
+            prefs.hideBars = it
+            if (!it) act.setBarsSmall(false)
+        }
 
         section(p, "Start page")
         toggleRow(p, "Local news", "Headlines from ${country.short} news sites, with pictures", prefs.showNews) { prefs.showNews = it; act.settingsChanged(false) }

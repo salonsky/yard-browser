@@ -94,6 +94,13 @@ back
 adb shell am start -W -a android.intent.action.VIEW -d https://www.wikipedia.org/ $PKG
 sleep 20
 shot 12-link-from-another-app
+# Scrolling down the page tucks the bars away; scrolling up brings them back.
+adb shell input swipe 540 1700 540 700 500
+sleep 2
+shot 12b-scrolled-down
+adb shell input swipe 540 900 540 1500 400
+sleep 2
+shot 12c-scrolled-up
 back
 adb shell am start -W -n $ACT
 sleep 4

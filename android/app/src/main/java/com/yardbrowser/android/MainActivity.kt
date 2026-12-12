@@ -84,6 +84,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private var privateStart: StartPage? = null
     private var panel: View? = null
     private var fullScreen = false
+
+    // Scrolling down a page tucks the address bar away and makes the Yard bar
+    // smaller, so the page gets more room. Scrolling up brings them back.
+    private var barsSmall = false
+    private var lastScrollY = 0
+    private var scrollRun = 0
+    private var scrollQuietUntil = 0L
+    private val barLabels = mutableListOf<View>()
+    private lateinit var yMark: ImageView
     private val prompts by lazy { Prompts(this) }
 
     // ---- launching
@@ -183,6 +192,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     // ---- building the screen
 
     private fun buildUi() {
+        barLabels.clear(); barsSmall = false
         root = FrameLayout(this).apply { setBackgroundColor(pal.bg) }
         main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
@@ -258,12 +268,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // Swipe sideways on it to move between tabs.
         backBtn = navItem(R.drawable.ic_back, "Back", "Back") { goBackSomewhere() }
         val homeBtn = navItem(R.drawable.ic_home, "Home", "Start page") { goHome() }
-        val yMark = brandmark(pal, 50, 17).apply {
+        yMark = brandmark(pal, 50, 17).apply {
             if (pal.private) { background = round(0xFF30283F.toInt(), dp(17).toFloat(), dp(1), pal.accent); imageTintList = android.content.res.ColorStateList.valueOf(pal.accent) }
             elevation = dp(4).toFloat()
         }
         val yBtn = column(yMark, label("Search", pal, 10f, pal.accent, bold = true).apply {
             gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(2) }
+            barLabels += this
         }).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             contentDescription = "Yard Search"
@@ -281,6 +292,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         }
         val tabsItem = column(tabsBtn, label("Tabs", pal, 10f, pal.muted).apply {
             gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(3) }
+            barLabels += this
         }).apply {
             gravity = Gravity.CENTER
             background = ripple(this@MainActivity, pal, null, dp(16).toFloat())
@@ -295,6 +307,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             clipChildren = false
             setPadding(dp(8), dp(6), dp(8), dp(4))
             listOf<View>(backBtn, homeBtn, yBtn, tabsItem, menuBtn).forEach { v -> addView(v, lp(0, WRAP, 1f)) }
+            // Tapping the small bar (between the buttons) brings the full bars back.
+            setOnClickListener { setBarsSmall(false) }
         }
         main.clipChildren = false
         main.addView(View(this).apply { setBackgroundColor(pal.line) }, lp(MATCH, dp(1)).apply { topMargin = dp(8) })
@@ -330,7 +344,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private fun navItem(res: Int, text: String, desc: String, onClick: () -> Unit): LinearLayout =
         column(
             icon(res, pal, pal.muted, 22).apply { (layoutParams as LinearLayout.LayoutParams).gravity = Gravity.CENTER_HORIZONTAL },
-            label(text, pal, 10f, pal.muted).apply { gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(3) } },
+            label(text, pal, 10f, pal.muted).apply { gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(3) }; barLabels += this },
         ).apply {
             gravity = Gravity.CENTER
             minimumHeight = dp(48)
@@ -394,6 +408,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         // Leaving the private tabs for a normal one locks them.
         if (prev != null && prev.private && !t.private) lockPrivateNow()
         if (prev != null && prev !== t && !prev.home) capture(prev)
+        if (prev !== t) { lastScrollY = 0; scrollRun = 0; setBarsSmall(false, animate = false) }
         app.current = t
         // Private tabs have their own colours: rebuild the screen in them.
         if (t.private != pal.private) restyle(t.private)
@@ -569,6 +584,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val t = app.current ?: return
         closePanel()
         t.home = true
+        setBarsSmall(false)
         showPageOrHome(); refreshBars()
         startPage?.scrollTo(0, 0)
     }
@@ -697,7 +713,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 if (url == null || url == "about:blank") return
                 t.url = url
                 if (!url.startsWith("resource://")) t.home = false
-                if (app.current === t) { showPageOrHome(); refreshBars() }
+                if (app.current === t) { lastScrollY = 0; scrollRun = 0; setBarsSmall(false); showPageOrHome(); refreshBars() }
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { t.canBack = canGoBack; if (app.current === t) refreshBars() }
             override fun onCanGoForward(session: GeckoSession, canGoForward: Boolean) { t.canForward = canGoForward; if (app.current === t) refreshBars() }
@@ -730,6 +746,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
             override fun onCrash(session: GeckoSession) { recover(t) }
             override fun onKill(session: GeckoSession) { recover(t) }
+        }
+        s.scrollDelegate = object : GeckoSession.ScrollDelegate {
+            override fun onScrollChanged(session: GeckoSession, scrollX: Int, scrollY: Int) {
+                if (app.current === t) pageScrolled(scrollY)
+            }
         }
         s.permissionDelegate = Permissions(t)
         s.promptDelegate = prompts
@@ -809,10 +830,48 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             "&retry=${if (e.category == WebRequestError.ERROR_CATEGORY_SAFEBROWSING || e.category == WebRequestError.ERROR_CATEGORY_SECURITY) 0 else 1}"
     }
 
+    // ---- bars that make room while you scroll
+
+    /** The page moved. Down a little way: make room. Up a little way: bring the bars back. */
+    private fun pageScrolled(y: Int) {
+        val d = y - lastScrollY
+        lastScrollY = y
+        if (y <= 8) { scrollRun = 0; setBarsSmall(false); return }
+        // The page changes size while the bars move; ignore the jolt that causes.
+        if (android.os.SystemClock.uptimeMillis() < scrollQuietUntil || d == 0) return
+        if ((d > 0) != (scrollRun > 0)) scrollRun = 0
+        scrollRun += d
+        if (scrollRun > 48) setBarsSmall(true)
+        else if (scrollRun < -48) setBarsSmall(false)
+    }
+
+    fun setBarsSmall(small: Boolean, animate: Boolean = true) {
+        if (small == barsSmall || !::topBar.isInitialized) return
+        if (small) {
+            val t = app.current
+            if (!app.prefs.hideBars || fullScreen || t == null || t.home || findBar.visibility == View.VISIBLE) return
+        }
+        barsSmall = small
+        scrollRun = 0
+        scrollQuietUntil = android.os.SystemClock.uptimeMillis() + 450
+        if (animate && !reduceMotion()) {
+            android.transition.TransitionManager.beginDelayedTransition(main,
+                android.transition.AutoTransition().apply { duration = 180 })
+        }
+        topBar.visibility = if (small) View.GONE else View.VISIBLE
+        barLabels.forEach { it.visibility = if (small) View.GONE else View.VISIBLE }
+        val m = dp(if (small) 36 else 50)
+        yMark.layoutParams = (yMark.layoutParams as LinearLayout.LayoutParams).apply { width = m; height = m }
+        val pad = m / 6
+        yMark.setPadding(pad, pad, pad, pad)
+        bottomBar.setPadding(dp(8), dp(if (small) 3 else 6), dp(8), dp(if (small) 2 else 4))
+    }
+
     // ---- full screen video
 
     private fun setFullScreen(full: Boolean) {
         fullScreen = full
+        if (barsSmall) setBarsSmall(false, animate = false)
         val ctl = WindowCompat.getInsetsController(window, root)
         if (full) {
             topBar.visibility = View.GONE; bottomBar.visibility = View.GONE
@@ -1042,6 +1101,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     fun openFind() {
         val t = app.current ?: return
         if (t.home) return
+        setBarsSmall(false)
         findBar.visibility = View.VISIBLE
         findText.requestFocus()
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(findText, InputMethodManager.SHOW_IMPLICIT)
