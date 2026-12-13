@@ -1,3 +1,5 @@
+/privacy              /privacy.html   200
+/privacy/             /privacy.html   200
 /download             https://github.com/salonsky/yard-browser/releases/latest/download/Yard-Browser-Setup.exe   302
 /download/windows     https://github.com/salonsky/yard-browser/releases/latest/download/Yard-Browser-Setup.exe   302
 /download/mac-apple   https://github.com/salonsky/yard-browser/releases/latest/download/Yard-Browser-Mac-arm64.dmg 302
