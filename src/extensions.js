@@ -38,6 +38,29 @@ function describePermissions(manifest = {}) {
   return lines;
 }
 
+// Parts of Google Chrome that Yard doesn't have. An extension that needs one
+// installs fine but its button or main feature may do nothing.
+const CHROME_ONLY = {
+  sidePanel: 'Chrome’s side panel',
+  nativeMessaging: 'a program on your computer that only talks to Google Chrome',
+  identity: 'signing in with the Google account in Chrome',
+  debugger: 'control of Chrome’s developer tools',
+  tabCapture: 'recording a tab',
+  desktopCapture: 'recording your screen',
+  gcm: 'Google’s message service',
+  ttsEngine: 'Chrome’s speech voices',
+};
+
+/** What an extension needs that only Google Chrome has (empty when it should work in Yard). */
+function chromeOnly(manifest = {}) {
+  // Only what it always needs; something it asks for later, if you choose, doesn't count.
+  const perms = new Set((manifest.permissions || []).map(String));
+  if (manifest.side_panel) perms.add('sidePanel');
+  if (manifest.oauth2) perms.add('identity');
+  return Object.keys(CHROME_ONLY).filter((p) => perms.has(p))
+    .map((p) => CHROME_ONLY[p]);
+}
+
 // The page an extension uses for its settings, if it has one.
 function optionsPage(ext) {
   const m = ext.manifest || {};
@@ -87,11 +110,28 @@ function setup(deps) {
           await dialog.showMessageBox(parent, { type: 'info', message: 'Extensions can’t be added right now', detail: reason, buttons: ['OK'] });
           return { action: 'deny' };
         }
+        const name = details.localizedName || details.manifest.name;
         const can = describePermissions(details.manifest);
+        const access = can.length ? `It will be able to:\n• ${can.join('\n• ')}` : 'It doesn’t ask for any special access.';
+        const needs = chromeOnly(details.manifest);
+        if (needs.length) {
+          // Warn first: this one probably won't work properly in Yard.
+          const { response } = await dialog.showMessageBox(parent, {
+            type: 'warning',
+            message: `“${name}” may not work in Yard`,
+            detail: `It needs parts of Google Chrome that Yard doesn’t have:\n• ${needs.join('\n• ')}\n\n`
+              + 'Its button or main feature may do nothing here. It will work in Google Chrome.\n\n' + access,
+            buttons: ['Don’t add', 'Add anyway'],
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true,
+          });
+          return { action: response === 1 ? 'allow' : 'deny' };
+        }
         const { response } = await dialog.showMessageBox(parent, {
           type: 'question',
-          message: `Add “${details.localizedName || details.manifest.name}” to Yard?`,
-          detail: can.length ? `It will be able to:\n• ${can.join('\n• ')}` : 'It doesn’t ask for any special access.',
+          message: `Add “${name}” to Yard?`,
+          detail: access,
           buttons: ['Add extension', 'Cancel'],
           defaultId: 0,
           cancelId: 1,
@@ -124,6 +164,7 @@ function setup(deps) {
         version: e.version,
         description: String((e.manifest && e.manifest.description) || '').slice(0, 200),
         options: !!optionsPage(e),
+        chromeOnly: chromeOnly(e.manifest),
       })).sort((a, b) => a.name.localeCompare(b.name));
     },
     optionsUrl(id) {
@@ -142,4 +183,4 @@ function setup(deps) {
   };
 }
 
-module.exports = { setup, describePermissions, STORE_URL };
+module.exports = { setup, describePermissions, chromeOnly, STORE_URL };

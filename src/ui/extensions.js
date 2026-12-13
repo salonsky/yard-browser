@@ -32,6 +32,13 @@ async function load() {
     hint.className = 'hint';
     hint.textContent = x.description;
     text.append(name, hint);
+    if (x.chromeOnly && x.chromeOnly.length) {
+      // It installed, but it relies on parts of Chrome that Yard doesn't have.
+      const warn = document.createElement('div');
+      warn.className = 'hint bad';
+      warn.textContent = `Needs Google Chrome: it uses ${x.chromeOnly.join(', ')}. Its button may do nothing in Yard.`;
+      text.appendChild(warn);
+    }
     const buttons = document.createElement('div');
     buttons.className = 'ext-buttons';
     if (x.options) {
