@@ -9,7 +9,10 @@ import java.util.TimeZone
 data class Bank(val id: String, val name: String, val url: String)
 data class NewsSource(val name: String, val url: String)
 data class City(val id: String, val country: String, val name: String, val lat: Double, val lon: Double)
-data class Engine(val id: String, val name: String, val url: String, val suggest: String, val ai: Boolean)
+data class Engine(val id: String, val name: String, val url: String, val suggest: String, val ai: Boolean, val auto: Boolean = false)
+/** What Smart Ask chose for a question and why. */
+data class SmartPick(val engineId: String, val job: String, val reason: String)
+private class SmartRule(val engineId: String, val job: String, val reason: String, val re: Regex?)
 
 class Country(
     val code: String, val name: String, val short: String, val currency: String?,
@@ -26,6 +29,11 @@ object YardData {
     lateinit var countries: List<Country>; private set
     lateinit var cities: List<City>; private set
     lateinit var engines: List<Engine>; private set
+    private var smartRules: List<SmartRule> = emptyList()
+    private var smartLong: SmartRule? = null
+    private var smartFallback: SmartRule? = null
+    private var smartMaxChars = 400
+    private var smartMaxLines = 3
     lateinit var zones: Map<String, String>; private set
     var defaultEngine = "brave"; private set
     private var loaded = false
@@ -61,7 +69,14 @@ object YardData {
         }
         val en = j.getJSONArray("engines")
         engines = (0 until en.length()).map { i ->
-            en.getJSONObject(i).let { Engine(it.getString("id"), it.getString("name"), it.getString("url"), it.getString("suggest"), it.optBoolean("ai")) }
+            en.getJSONObject(i).let { Engine(it.getString("id"), it.getString("name"), it.getString("url"), it.getString("suggest"), it.optBoolean("ai"), it.optBoolean("auto")) }
+        }
+        j.optJSONObject("router")?.let { r ->
+            smartMaxChars = r.optInt("maxChars", 400); smartMaxLines = r.optInt("maxLines", 3)
+            fun rule(o: org.json.JSONObject) = SmartRule(o.getString("engine"), o.getString("job"), o.getString("reason"), o.optString("re").takeIf { it.isNotEmpty() }?.let { Regex(it, RegexOption.IGNORE_CASE) })
+            val rs = r.getJSONArray("rules")
+            smartRules = (0 until rs.length()).map { rule(rs.getJSONObject(it)) }
+            smartLong = rule(r.getJSONObject("long")); smartFallback = rule(r.getJSONObject("fallback"))
         }
         val z = j.getJSONObject("zones")
         zones = z.keys().asSequence().associateWith { z.getString(it) }
@@ -85,8 +100,16 @@ object YardData {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
+    /** Smart Ask: the site that suits this question (same rules as the desktop app's router.js). */
+    fun smartPick(text: String): SmartPick {
+        val long = text.length > smartMaxChars || text.lines().count { it.isNotBlank() } > smartMaxLines
+        val r = (if (long) smartLong else smartRules.firstOrNull { it.re?.containsMatchIn(text) == true } ?: smartFallback)
+            ?: return SmartPick("chatgpt", "quick", "quick question")
+        return SmartPick(r.engineId, r.job, r.reason)
+    }
+
     fun searchUrl(text: String, engineId: String, country: Country, local: Boolean = isLocal(text, country)): String {
-        val e = engine(engineId)
+        val e = engine(engineId).let { if (it.auto) engine(smartPick(text).engineId) else it }
         var q = text
         var extra = ""
         if (local && !e.ai && Regex("^[A-Z]{2}$").matches(country.code)) {

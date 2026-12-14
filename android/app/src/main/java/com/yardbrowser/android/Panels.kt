@@ -352,7 +352,7 @@ class Panels(private val act: MainActivity) {
 
         section(p, "Search")
         choiceRow(p, "Search with", YardData.engine(prefs.engine).name) {
-            val list = YardData.engines
+            val list = YardData.engines.filter { !it.auto }
             pick("Search with", list.map { if (it.ai) "${it.name} (AI answers)" else it.name }, list.indexOfFirst { it.id == prefs.engine }) { i ->
                 prefs.engine = list[i].id; act.closePanel(); settings()
             }

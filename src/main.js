@@ -23,6 +23,7 @@ const { Vault } = require('./vault');
 const importer = require('./importer');
 const perms = require('./permissions');
 const ai = require('./ai');
+const smartAsk = require('./router');
 const bmk = require('./bookmarks');
 const suggest = require('./suggest');
 const { ThreatList, LIST_URL: THREAT_LIST_URL } = require('./safety');
@@ -182,7 +183,7 @@ if (!app.requestSingleInstanceLock()) {
 function validSetting(key, value) {
   switch (key) {
     case 'theme': return ['dark', 'light', 'system'].includes(value);
-    case 'searchEngine': return Object.prototype.hasOwnProperty.call(SEARCH_ENGINES, value);
+    case 'searchEngine': return Object.prototype.hasOwnProperty.call(SEARCH_ENGINES, value) && !SEARCH_ENGINES[value].auto;
     case 'city': return CITIES.some((c) => c.id === value);
     case 'weather':
     case 'bookmarksBar':
@@ -240,7 +241,7 @@ function settingsPayload() {
     calm: !!getSettings().reduceMotion,
     version: app.getVersion(),
     options: {
-      engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.ai ? `${e.name} (AI answers)` : e.name, url: e.url })),
+      engines: Object.entries(SEARCH_ENGINES).filter(([, e]) => !e.auto).map(([id, e]) => ({ id, name: e.ai ? `${e.name} (AI answers)` : e.name, url: e.url })),
       cities: CITIES,
       countries: countryChoices(),
       country: countryInfo(),
@@ -2069,7 +2070,12 @@ function runAction(action) {
     case 'new-tab': createTab(NEWTAB_URL, true); break;
     case 'download': openDownload(arg); break;
     case 'download-show': { const d = findDownload(arg); if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path); break; }
-    case 'ask': if (arg.trim()) openSearch(arg, undefined, { ask: true }); break;
+    case 'ask':
+      if (!arg.trim()) break;
+      // No AI key: Smart Ask opens Claude, ChatGPT or Perplexity with the question.
+      if (!aiReady()) createTab(searchUrl(arg.trim(), 'auto'), true);
+      else openSearch(arg, undefined, { ask: true });
+      break;
     default: break;
   }
   if (kind !== 'tab' && kind !== 'find' && kind !== 'ask') { const now = activeTab(); if (now && isLive(now)) now.view.webContents.focus(); }
@@ -2641,7 +2647,7 @@ function localSuggestions(text, filterId) {
 
   // Ask Yard: questions, longer phrases, or "/ask ...".
   const ask = pre && pre.kind === 'ask' ? words : (!pre && !found.some((x) => x.strong) && (instant.isQuestion(words) || words.split(/\s+/).length >= 4) && !(typedRow && typedRow.type === 'url') ? words : '');
-  const askRow = ask ? { type: 'ask', group: 'ask', title: ask, value: ask, fill: typed, action: `ask:${ask}`, sub: aiReady() ? '' : 'Add your AI key' } : null;
+  const askRow = ask ? { type: 'ask', group: 'ask', title: ask, value: ask, fill: typed, action: `ask:${ask}`, sub: aiReady() ? '' : `Opens in ${SEARCH_ENGINES[smartAsk.route(ask).engine].name} · or add your AI key` } : null;
   if (askRow && pre) out.push(askRow);
 
   if (!pre || pre.kind === 'ask') {

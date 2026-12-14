@@ -384,50 +384,105 @@
    "name": "Brave Search",
    "url": "https://search.brave.com/search",
    "suggest": "https://search.brave.com/api/suggest?q=",
-   "ai": false
+   "ai": false,
+   "auto": false
   },
   {
    "id": "google",
    "name": "Google",
    "url": "https://www.google.com/search",
    "suggest": "https://suggestqueries.google.com/complete/search?client=firefox&q=",
-   "ai": false
+   "ai": false,
+   "auto": false
   },
   {
    "id": "duckduckgo",
    "name": "DuckDuckGo",
    "url": "https://duckduckgo.com/",
    "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
-   "ai": false
+   "ai": false,
+   "auto": false
   },
   {
    "id": "bing",
    "name": "Bing",
    "url": "https://www.bing.com/search",
    "suggest": "https://www.bing.com/osjson.aspx?query=",
-   "ai": false
+   "ai": false,
+   "auto": false
   },
   {
    "id": "perplexity",
    "name": "Perplexity",
    "url": "https://www.perplexity.ai/search",
    "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
-   "ai": true
+   "ai": true,
+   "auto": false
   },
   {
    "id": "chatgpt",
    "name": "ChatGPT",
    "url": "https://chatgpt.com/",
    "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
-   "ai": true
+   "ai": true,
+   "auto": false
   },
   {
    "id": "claude",
    "name": "Claude",
    "url": "https://claude.ai/new",
    "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
-   "ai": true
+   "ai": true,
+   "auto": false
+  },
+  {
+   "id": "auto",
+   "name": "Auto (Yard picks)",
+   "url": "https://claude.ai/new",
+   "suggest": "https://ac.duckduckgo.com/ac/?type=list&q=",
+   "ai": true,
+   "auto": true
   }
  ],
+ "router": {
+  "maxChars": 400,
+  "maxLines": 3,
+  "rules": [
+   {
+    "engine": "claude",
+    "job": "build",
+    "reason": "code and building",
+    "re": "```|\\b(code|coding|bug|debug|debugging|error message|stack ?trace|function|script|regex|sql|python|javascript|typescript|html|css|json|github|excel formula|build (me )?an? (app|website|site|tool|script|plugin))\\b"
+   },
+   {
+    "engine": "claude",
+    "job": "careful",
+    "reason": "careful work with documents and numbers",
+    "re": "\\b(loan|contract|agreement|invoice|budget|tax|taxes|interest rate|calculate|business plan|proposal|legal|policy|terms and conditions)\\b"
+   },
+   {
+    "engine": "perplexity",
+    "job": "live",
+    "reason": "latest facts, with sources",
+    "re": "\\b(today|tonight|right now|latest|news|score|scores|weather|forecast|exchange rate|price of|prices|stock|who won|open now|near me|this week|this weekend|breaking)\\b"
+   },
+   {
+    "engine": "chatgpt",
+    "job": "write",
+    "reason": "everyday writing",
+    "re": "\\b(rewrite|rephrase|proofread|translate|summari[sz]e|email|caption|reply to|draft|letter|message to|post for)\\b"
+   }
+  ],
+  "long": {
+   "engine": "claude",
+   "job": "long",
+   "reason": "a long request"
+  },
+  "fallback": {
+   "engine": "chatgpt",
+   "job": "quick",
+   "reason": "quick question"
+  }
+ },
  "defaultEngine": "brave"
 }

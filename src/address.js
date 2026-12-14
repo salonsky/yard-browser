@@ -16,6 +16,9 @@ const SEARCH_ENGINES = {
   perplexity: { name: 'Perplexity', url: 'https://www.perplexity.ai/search', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=', ai: true },
   chatgpt: { name: 'ChatGPT', url: 'https://chatgpt.com/', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=', ai: true },
   claude: { name: 'Claude', url: 'https://claude.ai/new', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=', ai: true },
+  // Smart Ask: Yard picks Claude, ChatGPT or Perplexity for each question
+  // (see router.js). Only offered for Ask Yard, never as the search engine.
+  auto: { name: 'Auto (Yard picks)', url: 'https://claude.ai/new', suggest: 'https://ac.duckduckgo.com/ac/?type=list&q=', ai: true, auto: true },
 };
 
 const DEFAULT_ENGINE = 'brave';
@@ -33,7 +36,8 @@ function isLocal(text) {
 // words searched (their web pages have no region setting in the address).
 const TT = { code: 'TT', name: 'Trinidad and Tobago', nameRe: /\b(trinidad|tobago|t&t)\b/i };
 function searchUrl(text, engine, local = false, country = TT) {
-  const id = SEARCH_ENGINES[engine] ? engine : DEFAULT_ENGINE;
+  let id = SEARCH_ENGINES[engine] ? engine : DEFAULT_ENGINE;
+  if (SEARCH_ENGINES[id].auto) id = require('./router').route(text).engine;
   const e = SEARCH_ENGINES[id];
   const c = country || TT;
   let q = String(text);

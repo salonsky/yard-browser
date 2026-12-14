@@ -124,6 +124,13 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
             q.endsWith("?") || q.split(Regex("\\s+")).size >= 6
     private fun engine() = YardData.engine(app.prefs.engine)
     private fun askEngine() = YardData.engine(app.prefs.askEngine)
+    /** The name shown for Ask Yard: with Auto, the site picked for this question and why. */
+    private fun askName(q: String): String {
+        val e = askEngine()
+        if (!e.auto) return e.name
+        val p = YardData.smartPick(q)
+        return "${YardData.engine(p.engineId).name} (${p.reason})"
+    }
     private fun country() = YardData.country(app.prefs.country)
 
     // ---- actions
@@ -231,9 +238,9 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
                 return
             }
             "Ask Yard" -> {
-                row(R.drawable.ic_spark, q, "Ask Yard · an answer with sources from ${askEngine().name}") { ask(q) }
+                row(R.drawable.ic_spark, q, "Ask Yard · ${askName(q)}") { ask(q) }
                 suggestionsLater(mySeq, q, asQuestions = true)
-                hint("Ask Yard opens ${askEngine().name}, which reads the question you type. Change it in Settings › Search.")
+                hint(if (askEngine().auto) "Auto picks Claude, ChatGPT or Perplexity for each question and opens it with your question. Change it in Settings › Search." else "Ask Yard opens ${askEngine().name}, which reads the question you type. Change it in Settings › Search.")
                 return
             }
             "Web" -> {
@@ -269,7 +276,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
 
         val askRow = {
             heading("Ask Yard")
-            row(R.drawable.ic_spark, q, "An answer with sources from ${askEngine().name}") { ask(q) }
+            row(R.drawable.ic_spark, q, "Ask Yard · ${askName(q)}") { ask(q) }
         }
         if (question && !private && sum == null) askRow()
 
@@ -353,7 +360,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
             return
         }
         if (filter == "Ask Yard") {
-            hint("Type a question. Ask Yard opens ${askEngine().name} for an answer with sources.")
+            hint(if (askEngine().auto) "Type a question. Ask Yard picks the best of Claude, ChatGPT and Perplexity for it." else "Type a question. Ask Yard opens ${askEngine().name} for an answer with sources.")
             return
         }
         // Actions for the page you're on.

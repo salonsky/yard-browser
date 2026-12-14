@@ -7,6 +7,7 @@ const path = require('path');
 const c = require('../src/countries');
 const { CITIES } = require('../src/cities');
 const { SEARCH_ENGINES, DEFAULT_ENGINE } = require('../src/address');
+const router = require('../src/router');
 
 const re = (r) => (r ? r.source : '');
 const countries = c.CHOICES.map((code) => {
@@ -21,7 +22,8 @@ const out = {
   zones: c.ZONES,
   countries,
   cities: CITIES,
-  engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.name, url: e.url, suggest: e.suggest, ai: !!e.ai })),
+  engines: Object.entries(SEARCH_ENGINES).map(([id, e]) => ({ id, name: e.name, url: e.url, suggest: e.suggest, ai: !!e.ai, auto: !!e.auto })),
+  router: { maxChars: router.MAX_QUICK_CHARS, maxLines: router.MAX_QUICK_LINES, rules: router.RULES, long: router.LONG_RULE, fallback: router.DEFAULT_RULE },
   defaultEngine: DEFAULT_ENGINE,
 };
 const file = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'assets', 'yard-data.json');
