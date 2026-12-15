@@ -197,3 +197,14 @@ body.locked main > .empty, body.locked main > ul, body.locked main > .list { dis
 .ext-row .ver { color: var(--muted); font-weight: 400; font-size: 12px; }
 .ext-buttons { display: flex; gap: 8px; flex: none; }
 .sub.small { font-size: 12.5px; }
+
+/* Shortcuts */
+.sc-form textarea { box-sizing: border-box; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line-strong);
+  background: var(--field); color: var(--text); font: inherit; outline: none; resize: vertical; min-height: 70px; }
+.sc-form textarea:focus { border-color: var(--accent); }
+.sc-form select { height: 36px; }
+.sc-form .hint { color: var(--accent); margin: 0 0 12px; }
+.sc-form .hint[hidden] { display: none; }
+.sc-help { padding: 14px 20px 16px; }
+.sc-help .small { color: var(--muted); }
+#starters .meta { white-space: normal; }

@@ -16,6 +16,7 @@ const PAGES = [
   { id: 'passwords', words: /^(my )?(saved )?passwords?$/, title: 'Open passwords' },
   { id: 'extensions', words: /^(my )?(extensions?|add-?ons?|plugins?)$/, title: 'Open extensions' },
   { id: 'addresses', words: /^(my )?(saved )?addresses$/, title: 'Open saved addresses' },
+  { id: 'shortcuts', words: /^(my )?(yard )?shortcuts?$/, title: 'Open Yard Shortcuts' },
 ];
 
 // ctx: { tabs: [{ id, title, url, active }], page: { url, title } | null,

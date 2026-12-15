@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+  <title>Shortcuts</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Shortcuts</h1>
+      <button class="btn primary" id="add">New shortcut</button>
+    </header>
+    <p class="sub">Save an instruction once, with examples of how you write, and use it again in one step.
+      Select some text on any page, right-click and pick <b>Yard Shortcuts</b>, or type a shortcut's name in the address bar
+      (type <b>/</b> to see them all). Yard opens Claude, ChatGPT or Perplexity with everything filled in, in your own account there.
+      Nothing is sent until you use a shortcut.</p>
+
+    <p class="empty" id="empty" hidden>No shortcuts yet. Start from one below, or make your own.</p>
+    <ul class="list" id="list"></ul>
+
+    <form id="editor" class="card addr-form sc-form" hidden>
+      <h2 class="h2" id="editor-title">New shortcut</h2>
+      <div class="grid">
+        <label class="wide">Name<input id="f-name" autocomplete="off" placeholder="Reply to a customer"></label>
+        <label class="wide">What should the AI do?
+          <textarea id="f-instruction" rows="4" placeholder="Write a short, friendly reply to this customer message. Sound like me and end with a next step."></textarea></label>
+        <label class="wide">Examples of how you write (optional)
+          <textarea id="f-examples" rows="4" placeholder="Paste 2 or 3 messages you've sent before, so replies sound like you."></textarea></label>
+        <label>Websites to offer it on (optional)<input id="f-sites" autocomplete="off" placeholder="web.whatsapp.com, instagram.com"></label>
+        <label>Send to<select id="f-ai"></select></label>
+      </div>
+      <p class="hint" id="error" hidden></p>
+      <div class="actions-row">
+        <button class="btn primary" type="submit">Save</button>
+        <button class="btn" type="button" id="cancel">Cancel</button>
+      </div>
+    </form>
+
+    <h2 class="h2">Start from one of these</h2>
+    <p class="small sub">Made for small businesses. Add one, then edit it to sound like you.</p>
+    <ul class="list" id="starters"></ul>
+
+    <h2 class="h2">Make one with AI</h2>
+    <div class="card sc-help">
+      <p class="small">Say what you want a shortcut to do. Yard opens Claude to help you word it, then you paste the result into <b>New shortcut</b>.</p>
+      <div class="keyrow">
+        <input class="text" id="idea" placeholder="e.g. turn a customer's booking message into a confirmation text" autocomplete="off">
+        <button class="btn" id="help">Open Claude</button>
+      </div>
+    </div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="shortcuts.js"></script>
+</body>
+</html>

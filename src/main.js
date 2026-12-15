@@ -24,6 +24,7 @@ const importer = require('./importer');
 const perms = require('./permissions');
 const ai = require('./ai');
 const smartAsk = require('./router');
+const shortcutsLib = require('./shortcuts');
 const bmk = require('./bookmarks');
 const suggest = require('./suggest');
 const { ThreatList, LIST_URL: THREAT_LIST_URL } = require('./safety');
@@ -59,8 +60,10 @@ const PAGES = {
   passwords: 'passwords.html',
   import: 'import.html',
   addresses: 'addresses.html',
+  shortcuts: 'shortcuts.html',
 };
 const PAGE_TITLES = {
+  shortcuts: 'Shortcuts',
   home: 'New Tab',
   history: 'History',
   bookmarks: 'Bookmarks',
@@ -166,6 +169,7 @@ const closedTabs = []; // recently closed tabs, newest last
 let sessionStore = null;
 let addressStore = null;
 let workStore = null; // { on, salt, hash, sites }
+let shortcutStore = null;
 const workTries = { n: 0, until: 0 };
 const workOn = () => !!(workStore && workStore.data.on);
 let sessionLocked = false; // set while the window closes, so the saved tabs stay
@@ -746,10 +750,12 @@ function wire(tab) {
         { type: 'separator' },
       );
     }
+    const picked = String(p.selectionText || '').trim();
     if (p.isEditable) {
       items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
-    } else if (p.selectionText) {
-      items.push({ role: 'copy' });
+      if (picked) items.push({ type: 'separator' }, ...shortcutMenuItems(tab, picked));
+    } else if (picked) {
+      items.push({ role: 'copy' }, { type: 'separator' }, ...shortcutMenuItems(tab, picked));
     } else {
       items.push(
         {
@@ -2044,6 +2050,59 @@ async function peekSummary(url) {
   }
 }
 
+// ------------------------------------------------------------- shortcuts
+// Yard Shortcuts (see shortcuts.js): the AI site opens with the instruction,
+// your examples and the text, in your own account there.
+function shortcutList() {
+  return shortcutStore && Array.isArray(shortcutStore.data) ? shortcutStore.data : [];
+}
+
+function runShortcut(id, input, opts = {}) {
+  const sc = shortcutList().find((x) => x.id === id);
+  if (!sc || workOn()) return;
+  const prompt = shortcutsLib.buildPrompt(sc, input);
+  const engine = sc.ai === 'auto' ? smartAsk.route(prompt).engine : sc.ai;
+  const e = SEARCH_ENGINES[engine] && SEARCH_ENGINES[engine].ai && !SEARCH_ENGINES[engine].auto ? SEARCH_ENGINES[engine] : SEARCH_ENGINES.claude;
+  let url = `${e.url}?q=${encodeURIComponent(prompt)}`;
+  const priv = !!opts.private;
+  if (url.length > 6000) {
+    // Too long for a link: copy it, and open the site to paste it in.
+    clipboard.writeText(prompt);
+    url = e.url;
+    createTab(url, true, { private: priv });
+    dialog.showMessageBox(win, { type: 'info', buttons: ['OK'], message: `“${sc.name}” is copied`,
+      detail: `It was too long to fill in by itself. Click the message box on ${e.name} and paste it (Ctrl+V), then send.` }).catch(() => {});
+    return;
+  }
+  createTab(url, true, { private: priv });
+}
+
+// A shortcut picked with nothing typed after its name: use the words selected
+// on the page, or put its name in the address bar to type after.
+async function pickShortcut(id) {
+  const sc = shortcutList().find((x) => x.id === id);
+  if (!sc) return;
+  const t = activeTab();
+  let picked = '';
+  if (t && isLive(t) && isWeb(tabUrl(t))) {
+    try { picked = String(await t.view.webContents.executeJavaScript('String(window.getSelection ? window.getSelection() : "")', false) || ''); } catch (_) { picked = ''; }
+  }
+  if (picked.trim()) { runShortcut(id, picked, { private: t && t.private }); return; }
+  if (!win) return;
+  win.webContents.focus();
+  win.webContents.send('focus-address', `${sc.name} `);
+}
+
+function shortcutMenuItems(tab, text) {
+  if (workOn()) return [];
+  const url = tab ? tabUrl(tab) : '';
+  const list = [...shortcutList()].sort((a, b) => shortcutsLib.forSite(b, url) - shortcutsLib.forSite(a, url));
+  const items = list.slice(0, 12).map((sc) => ({ label: sc.name, click: () => runShortcut(sc.id, text, { private: tab && tab.private }) }));
+  if (items.length) items.push({ type: 'separator' });
+  items.push({ label: list.length ? 'Manage shortcuts…' : 'Make a shortcut…', click: () => openPage('shortcuts') });
+  return [{ label: 'Yard Shortcuts', submenu: items }];
+}
+
 // Carry out a row picked in the Yard Search window (see actions.js).
 function runAction(action) {
   if (typeof action !== 'string' || action.length > 600) return;
@@ -2070,6 +2129,14 @@ function runAction(action) {
     case 'new-tab': createTab(NEWTAB_URL, true); break;
     case 'download': openDownload(arg); break;
     case 'download-show': { const d = findDownload(arg); if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path); break; }
+    case 'shortcut': {
+      const i = arg.indexOf(':');
+      const id = i < 0 ? arg : arg.slice(0, i);
+      const input = i < 0 ? '' : arg.slice(i + 1);
+      if (input.trim()) runShortcut(id, input, { private: t && t.private });
+      else pickShortcut(id);
+      break;
+    }
     case 'ask':
       if (!arg.trim()) break;
       // No AI key: Smart Ask opens Claude, ChatGPT or Perplexity with the question.
@@ -2078,7 +2145,7 @@ function runAction(action) {
       break;
     default: break;
   }
-  if (kind !== 'tab' && kind !== 'find' && kind !== 'ask') { const now = activeTab(); if (now && isLive(now)) now.view.webContents.focus(); }
+  if (kind !== 'tab' && kind !== 'find' && kind !== 'ask' && kind !== 'shortcut') { const now = activeTab(); if (now && isLive(now)) now.view.webContents.focus(); }
   push();
 }
 
@@ -2642,6 +2709,13 @@ function localSuggestions(text, filterId) {
   const fileFirst = fileRows.length && /\bdownload(s|ed)?\b/i.test(words);
   if (fileFirst) out.push(...fileRows);
   for (const a of found.filter((x) => x.strong)) out.push(act(a));
+  // Yard Shortcuts: "reply to a customer can I book Saturday?", or "/" for all of them.
+  const scRows = pre || workOn() ? [] : shortcutsLib.match(typed, shortcutList(), t ? tabUrl(t) : '').slice(0, 5).map(({ sc, input }) => {
+    const where = sc.ai === 'auto' ? 'Yard picks the AI' : `Opens ${SEARCH_ENGINES[sc.ai] ? SEARCH_ENGINES[sc.ai].name : 'your AI'}`;
+    return { type: 'action', group: 'action', title: input ? `${sc.name}: ${input}` : sc.name, value: sc.name, fill: typed,
+      action: `shortcut:${sc.id}:${input}`.slice(0, 590), sub: input ? `Shortcut · ${where}` : `Shortcut · uses the words you select, or type after its name` };
+  });
+  out.push(...scRows);
   if (!fileFirst) out.push(...fileRows);
   for (const r of tabRows) out.push(tabItem(r, 'tab'));
 
@@ -3115,6 +3189,7 @@ const WORK_LOCKED = new Set([
   'import:sources', 'import:browser', 'import:passwords-file', 'import:trash-file', 'data:export', 'data:clear',
   'ai:set', 'ai:key', 'ai:key-remove', 'addresses:get', 'addresses:save', 'addresses:remove', 'tab:private', 'history:get',
   'history:remove', 'history:clear', 'ext:remove', 'ext:store',
+  'shortcuts:get', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:help', 'shortcuts:try',
 ]);
 function handle(channel, fn) {
   ipcMain.handle(channel, (e, ...args) => {
@@ -3344,6 +3419,37 @@ function setupIpc() {
   handle('tab:activate', (id) => { if (Number.isInteger(id)) activateTab(id); });
   handle('page:open', (name) => { if (typeof name === 'string') openPage(name); });
 
+  handle('shortcuts:get', () => ({
+    list: shortcutList(),
+    starters: shortcutsLib.STARTERS,
+    ais: shortcutsLib.AIS.map((id) => ({ id, name: id === 'auto' ? 'Auto (Yard picks)' : SEARCH_ENGINES[id].name })),
+    limits: shortcutsLib.LIMITS,
+  }));
+  handle('shortcuts:save', (input) => {
+    const list = shortcutList();
+    const id = input && typeof input.id === 'string' && list.some((x) => x.id === input.id) ? input.id : shortcutsLib.newId();
+    const sc = shortcutsLib.normalize(input, id);
+    if (!sc) return { error: 'Give the shortcut a name and say what the AI should do.' };
+    const i = list.findIndex((x) => x.id === id);
+    if (i >= 0) list[i] = sc;
+    else if (list.length >= shortcutsLib.LIMITS.count) return { error: `You can keep up to ${shortcutsLib.LIMITS.count} shortcuts.` };
+    else list.push(sc);
+    shortcutStore.save();
+    return { ok: true, shortcut: sc };
+  });
+  handle('shortcuts:delete', (id) => {
+    const list = shortcutList();
+    const i = list.findIndex((x) => x.id === id);
+    if (i >= 0) { list.splice(i, 1); shortcutStore.save(); }
+    return { ok: true };
+  });
+  handle('shortcuts:help', (idea) => {
+    createTab(`${SEARCH_ENGINES.claude.url}?q=${encodeURIComponent(shortcutsLib.helpPrompt(typeof idea === 'string' ? idea : ''))}`, true);
+  });
+  handle('shortcuts:try', (id, text) => {
+    if (typeof id === 'string') runShortcut(id, typeof text === 'string' ? text : '');
+  });
+
   handle('nav:go', (text) => {
     // "?question" in the address bar asks the assistant instead.
     if (typeof text === 'string' && /^\?\s*\S/.test(text)) { openAssistant(text.replace(/^\?\s*/, '')); return; }
@@ -3500,6 +3606,7 @@ function mainMenuItems() {
     { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
     { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
+    { label: 'Shortcuts', click: () => openPage('shortcuts') },
     { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
     { label: 'Side panel', submenu: Object.entries(SIDE_APPS).map(([id, a]) => ({ label: a.name, click: () => toggleSide(id) })) },
     { label: 'Passwords', click: () => openPage('passwords') },
@@ -3845,6 +3952,8 @@ app.whenReady().then(async () => {
   addressStore = new Store(path.join(dir, 'addresses.json'), []);
   favStore = new Store(path.join(dir, 'favicons.json'), {});
   workStore = new Store(path.join(dir, 'workmode.json'), { on: false, salt: '', hash: '', sites: [] });
+  shortcutStore = new Store(path.join(dir, 'shortcuts.json'), []);
+  if (!Array.isArray(shortcutStore.data)) shortcutStore.data = [];
   windowStore = new Store(path.join(dir, 'window.json'), {});
   newsStore = new Store(path.join(dir, 'news.json'), {});
   for (const [link, pic] of Object.entries((newsStore.data && newsStore.data.pics) || {})) if (typeof pic === 'string') newsPics.set(link, pic);

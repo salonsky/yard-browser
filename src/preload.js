@@ -38,6 +38,11 @@ if (location.protocol === 'file:') {
     clearBrowsingData: () => call('data:clear'),
     removeBookmark: (url) => call('bookmark:remove', url),
     getBookmarks: () => call('bookmarks:get'),
+    getShortcuts: () => call('shortcuts:get'),
+    saveShortcut: (s) => call('shortcuts:save', s),
+    deleteShortcut: (id) => call('shortcuts:delete', id),
+    helpMakeShortcut: (idea) => call('shortcuts:help', idea),
+    tryShortcut: (id, text) => call('shortcuts:try', id, text),
     getFavicons: () => call('favicons:get'),
     onFaviconsChanged: (cb) => ipcRenderer.on('favicons-changed', () => cb()),
 
