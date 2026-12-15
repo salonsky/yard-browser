@@ -17,6 +17,7 @@ const PAGES = [
   { id: 'extensions', words: /^(my )?(extensions?|add-?ons?|plugins?)$/, title: 'Open extensions' },
   { id: 'addresses', words: /^(my )?(saved )?addresses$/, title: 'Open saved addresses' },
   { id: 'shortcuts', words: /^(my )?(yard )?shortcuts?$/, title: 'Open Yard Shortcuts' },
+  { id: 'features', words: /^(what can yard do|what('s| is) new|yard features|features|help|what yard can do)$/, title: 'What Yard can do' },
 ];
 
 // ctx: { tabs: [{ id, title, url, active }], page: { url, title } | null,

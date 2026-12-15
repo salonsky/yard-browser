@@ -1,3 +1,5 @@
+/features /features.html 200
+/features/ /features.html 200
 /privacy              /privacy.html   200
 /privacy/             /privacy.html   200
 /download             https://github.com/salonsky/yard-browser/releases/latest/download/Yard-Browser-Setup.exe   302

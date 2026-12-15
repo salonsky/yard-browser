@@ -61,8 +61,10 @@ const PAGES = {
   import: 'import.html',
   addresses: 'addresses.html',
   shortcuts: 'shortcuts.html',
+  features: 'features.html',
 };
 const PAGE_TITLES = {
+  features: 'What Yard can do',
   shortcuts: 'Shortcuts',
   home: 'New Tab',
   history: 'History',
@@ -1427,7 +1429,7 @@ function cycleTab(step) {
 }
 
 // Opens one of Yard's own pages, reusing its tab if it is already open.
-const WORK_PAGES = new Set(['home', 'downloads', 'settings', 'insecure']);
+const WORK_PAGES = new Set(['home', 'downloads', 'settings', 'insecure', 'features']);
 function openPage(name) {
   if (!Object.prototype.hasOwnProperty.call(PAGES, name)) return;
   if (workOn() && !WORK_PAGES.has(name)) name = 'settings'; // shows the work mode lock
@@ -3419,6 +3421,7 @@ function setupIpc() {
   handle('tab:activate', (id) => { if (Number.isInteger(id)) activateTab(id); });
   handle('page:open', (name) => { if (typeof name === 'string') openPage(name); });
 
+  handle('features:get', () => require('./features.json'));
   handle('shortcuts:get', () => ({
     list: shortcutList(),
     starters: shortcutsLib.STARTERS,
@@ -3607,6 +3610,7 @@ function mainMenuItems() {
     { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
     { label: 'Shortcuts', click: () => openPage('shortcuts') },
+    { label: 'What Yard can do', click: () => openPage('features') },
     { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
     { label: 'Side panel', submenu: Object.entries(SIDE_APPS).map(([id, a]) => ({ label: a.name, click: () => toggleSide(id) })) },
     { label: 'Passwords', click: () => openPage('passwords') },

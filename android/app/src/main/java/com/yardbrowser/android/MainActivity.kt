@@ -1265,6 +1265,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         sheet.item(R.drawable.ic_download, "Downloads") { Panels(this).downloads() }
         sheet.item(R.drawable.ic_settings, "Settings") { Panels(this).settings() }
         sheet.item(R.drawable.ic_moon, "Appearance") { Panels(this).pickTheme() }
+        sheet.item(R.drawable.ic_spark, "What Yard can do") { newTab(false, true, url = "https://yardbrowser.com/features") }
         if (page) {
             sheet.item(R.drawable.ic_desktop, if (t.desktop) "Mobile site" else "Desktop site", t.desktop) { toggleDesktop(t) }
             sheet.item(R.drawable.ic_home, "Add to Home screen") { addShortcut(t) }

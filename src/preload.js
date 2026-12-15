@@ -38,6 +38,7 @@ if (location.protocol === 'file:') {
     clearBrowsingData: () => call('data:clear'),
     removeBookmark: (url) => call('bookmark:remove', url),
     getBookmarks: () => call('bookmarks:get'),
+    getFeatures: () => call('features:get'),
     getShortcuts: () => call('shortcuts:get'),
     saveShortcut: (s) => call('shortcuts:save', s),
     deleteShortcut: (id) => call('shortcuts:delete', id),

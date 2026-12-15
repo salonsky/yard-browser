@@ -114,3 +114,10 @@ details p { margin: 12px 0 0; color: var(--titanium); font-size: 15.5px; }
 .prose h3:first-child { margin-top: 0; }
 .prose p { color: var(--titanium); font-size: 15.5px; line-height: 1.6; }
 .prose a, .facts a { color: var(--gold); }
+
+/* What Yard can do (features.html, made by tools/make-features.js) */
+.features-page .tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-size: 11.5px; letter-spacing: 0.02em; vertical-align: 2px; }
+.features-page .tag.new { color: #17130B; background: var(--gold); border-color: var(--gold); }
+.features-page .how { display: block; margin-top: 6px; color: var(--muted); font-size: 13.5px; }
+.features-page .how::before { content: 'How: '; color: var(--gold); }
+.features-page .when { color: var(--muted); font-size: 13px; margin-right: 6px; }

@@ -1,0 +1,96 @@
+{
+  "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
+  "version": "0.23.1",
+  "updated": "2026-12-15",
+  "whatsNew": [
+    { "version": "0.23.1", "date": "2026-12-15", "items": [
+      "A \"What Yard can do\" page lists everything in Yard and what changed in each version. Find it in the menu, or at yardbrowser.com/features."
+    ] },
+    { "version": "0.23.0", "date": "2026-12-15", "items": [
+      "Yard Shortcuts on the computer: save an instruction once, with examples of how you write, and use it again from the right-click menu or the address bar."
+    ] },
+    { "version": "0.22.1", "date": "2026-12-15", "items": [
+      "Android: the address bar slides away over the page while you read, so the page no longer jumps.",
+      "Android: pull down at the top of a page to reload it.",
+      "Android: swipe a tab sideways to close it, and the tabs screen keeps your place.",
+      "Android: search suggestions no longer push the list around while you type, and switching to private tabs no longer flashes."
+    ] },
+    { "version": "0.22.0", "date": "2026-12-14", "items": [
+      "Smart Ask: Yard picks Claude, ChatGPT or Perplexity for each question and opens it with your question filled in."
+    ] },
+    { "version": "0.21.6", "date": "2026-12-13", "items": [
+      "Yard warns before you add an extension that only works in Google Chrome.",
+      "Android: more room while scrolling, and a fingerprint, face or PIN lock for private tabs."
+    ] }
+  ],
+  "groups": [
+    {
+      "id": "search", "title": "Search and AI",
+      "items": [
+        { "name": "Yard Search", "what": "One box for everything: websites, web searches, your open tabs, history, bookmarks and things to do.", "how": "Click the address bar and start typing.", "on": ["computer", "android"] },
+        { "name": "Smart Ask", "what": "Ask a question and Yard opens Claude, ChatGPT or Perplexity, whichever suits it, with your question filled in. It uses your own account there, so it costs nothing extra.", "how": "Type a question and pick Ask Yard. On Android, choose Auto in Settings › Search › Ask Yard with.", "on": ["computer", "android"], "since": "0.22.0" },
+        { "name": "Yard Shortcuts", "what": "Save an instruction once, like \"reply to a customer in my style\", with examples of how you write. Use it again in one step and the AI opens with everything filled in.", "how": "Menu › Shortcuts to make one. Then select text, right-click › Yard Shortcuts, or type its name in the address bar (/ shows them all).", "on": ["computer"], "since": "0.23.0" },
+        { "name": "Assistant", "what": "Summarise a page, compare your open tabs, or draft a caption or a reply to a customer, with your own Gemini, ChatGPT or Claude key.", "how": "Menu › Assistant, or Ctrl+Shift+A. Add your key in Settings › AI.", "on": ["computer"] },
+        { "name": "Yard Answer", "what": "A short AI answer with its sources at the top of your search results.", "how": "Turn it on in Settings. Needs your own AI key.", "on": ["computer"] },
+        { "name": "Yard Recall", "what": "Find a page you visited by describing it. Sign-in, banking and payment pages are never kept.", "how": "Type something like \"the video about exercise I watched yesterday\".", "on": ["computer"] },
+        { "name": "Instant answers", "what": "Sums and percentages answered as you type, with no internet needed. On the computer, money conversions too.", "how": "Type \"15% of 4500\" or \"100 usd to ttd\".", "on": ["computer", "android"] },
+        { "name": "Things to do by typing", "what": "Type what you want and Yard does it: close tabs, switch to dark, summarise or translate a page, open your history.", "how": "Type \"close all facebook tabs\" or \"dark mode\" in the address bar.", "on": ["computer"] },
+        { "name": "Yard Peek", "what": "Preview a search result before you open it.", "how": "Press Tab on a result in Yard Search.", "on": ["computer"] },
+        { "name": "Translate pages", "what": "Turn a page in another language into English.", "how": "Right-click the page › Translate to English.", "on": ["computer"] }
+      ]
+    },
+    {
+      "id": "start", "title": "Your start page",
+      "items": [
+        { "name": "Local news", "what": "Headlines from your country's news sites. Each one opens the story on the news site.", "how": "On the start page. Turn it off in Settings.", "on": ["computer", "android"] },
+        { "name": "Weather", "what": "The temperature, high and low, and chance of rain for your city.", "how": "Pick your city in Settings.", "on": ["computer", "android"] },
+        { "name": "Money and services", "what": "One click to your bank's online banking and other local services.", "how": "Pick your bank in Settings.", "on": ["computer", "android"] },
+        { "name": "Quick access", "what": "Your business apps and favourite sites one click away: AISmartBooking, WhatsApp, Instagram, Gmail and more. On Android you can add your own.", "how": "On the start page. On Android, press Edit next to Quick access.", "on": ["computer", "android"] },
+        { "name": "Made for the Caribbean", "what": "News, banks, local search results and currency follow your country: 11 Caribbean countries so far.", "how": "Settings › Your country.", "on": ["computer", "android"] }
+      ]
+    },
+    {
+      "id": "business", "title": "For your business",
+      "items": [
+        { "name": "Side panel apps", "what": "Keep AISmartBooking, WhatsApp, Instagram or Berean open beside the page you're on.", "how": "Click WhatsApp or Instagram in the sidebar, or Menu › Side panel.", "on": ["computer"] },
+        { "name": "Work mode for staff", "what": "Staff can only use the business sites you choose, and your passwords, history and settings are locked behind your PIN.", "how": "Settings › Work mode for staff.", "on": ["computer"] },
+        { "name": "Saved addresses", "what": "Fill in a whole address form in one click.", "how": "Menu › Addresses.", "on": ["computer"] },
+        { "name": "Video calls", "what": "Camera, microphone and screen sharing work with Google Meet and other calls, once you allow them.", "how": "Allow the site when it asks.", "on": ["computer", "android"] }
+      ]
+    },
+    {
+      "id": "tabs", "title": "Tabs and browsing",
+      "items": [
+        { "name": "Private tabs", "what": "Nothing is kept: no history, and cookies are wiped when you close them.", "how": "Menu › New private tab (Ctrl+Shift+N on the computer).", "on": ["computer", "android"] },
+        { "name": "Lock private tabs", "what": "Private tabs open only with your fingerprint, face or phone PIN.", "how": "Settings › Privacy › Lock private tabs.", "on": ["android"], "since": "0.21.6" },
+        { "name": "Continue where you left off", "what": "Your tabs come back when you open Yard again. Private tabs never do.", "how": "On by default.", "on": ["computer", "android"] },
+        { "name": "More room while scrolling", "what": "The address bar slides away while you read and comes back when you scroll up.", "how": "Settings › Look › More room while scrolling.", "on": ["android"], "since": "0.22.1" },
+        { "name": "Pull down to reload", "what": "Reload a page by pulling down from its top.", "how": "At the top of a page, pull down until the arrow turns, then let go.", "on": ["android"], "since": "0.22.1" },
+        { "name": "Swipe tabs", "what": "Swipe the bottom bar to move between tabs, and swipe a tab sideways on the tabs screen to close it.", "how": "On the bottom bar, or on the tabs screen.", "on": ["android"], "since": "0.22.1" },
+        { "name": "Sleeping tabs", "what": "Tabs you haven't used for 30 minutes give their memory back so Yard stays fast.", "how": "On by default.", "on": ["computer"] },
+        { "name": "Bookmarks, history and downloads", "what": "Save pages, find where you've been and open what you downloaded.", "how": "In the menu. On the computer, Ctrl+D bookmarks a page.", "on": ["computer", "android"] },
+        { "name": "Find on page", "what": "Find words on the page you're reading.", "how": "Menu › Find, or Ctrl+F.", "on": ["computer", "android"] },
+        { "name": "Desktop site and Add to Home screen", "what": "See a site's full computer version, or put a site on your phone's home screen.", "how": "Menu on a page.", "on": ["android"] },
+        { "name": "Extensions", "what": "Add extensions from the Chrome Web Store. Yard warns you about ones that only work in Google Chrome.", "how": "The Extensions button in the sidebar.", "on": ["computer"] },
+        { "name": "Dark or light", "what": "Yard follows your device, or stays dark or light. On the computer, websites can be made dark too.", "how": "Settings › Theme (Appearance on Android).", "on": ["computer", "android"] },
+        { "name": "Make Yard fit", "what": "A smaller sidebar, a smaller or larger Yard, and page size per site.", "how": "Settings, or the − and + buttons in the address bar.", "on": ["computer"] },
+        { "name": "Your default browser", "what": "Links from other apps open in Yard.", "how": "Settings › Make Yard your default browser.", "on": ["android"] }
+      ]
+    },
+    {
+      "id": "safety", "title": "Safety and privacy",
+      "items": [
+        { "name": "No account, no tracking", "what": "There's nothing to sign in to, and Yard sends nothing about your browsing to us.", "how": "Always.", "on": ["computer", "android"] },
+        { "name": "Ads and trackers blocked", "what": "Pages load faster and follow you around less.", "how": "On by default.", "on": ["computer", "android"] },
+        { "name": "Dangerous site warnings", "what": "Known scam, phishing and malware sites are stopped before they open.", "how": "On by default.", "on": ["computer", "android"] },
+        { "name": "Secure connections only", "what": "Sites always open encrypted, and Yard warns you if one can't.", "how": "Settings › HTTPS-only mode (Secure connections only on Android).", "on": ["computer", "android"] },
+        { "name": "Encrypted DNS", "what": "Hides which sites you look up from your network.", "how": "Settings › Encrypted DNS.", "on": ["computer"] },
+        { "name": "Sites ask first", "what": "Camera, microphone and location are only used when you allow a site, and Yard remembers your answer.", "how": "A bar or box appears when a site asks.", "on": ["computer", "android"] },
+        { "name": "Saved passwords", "what": "Yard offers to save a password when you sign in and fills it in next time, locked with your computer's own protection.", "how": "Settings › Saved passwords.", "on": ["computer"] },
+        { "name": "Leave Chrome in a minute", "what": "Bring bookmarks, history and passwords over from Chrome, Edge or Brave, and export yours any time.", "how": "Menu › Import from Chrome.", "on": ["computer"] },
+        { "name": "Clear browsing data", "what": "Sign out of websites and clear cookies and cached files when a site misbehaves.", "how": "Settings › Clear browsing data.", "on": ["computer", "android"] },
+        { "name": "Stays up to date", "what": "New versions install by themselves on the computer, and through Google Play on Android.", "how": "Automatic.", "on": ["computer", "android"] }
+      ]
+    }
+  ]
+}

@@ -208,3 +208,10 @@ body.locked main > .empty, body.locked main > ul, body.locked main > .list { dis
 .sc-help { padding: 14px 20px 16px; }
 .sc-help .small { color: var(--muted); }
 #starters .meta { white-space: normal; }
+
+/* What Yard can do */
+.feat-list li { align-items: flex-start; }
+.feat-list .wrap { white-space: normal; overflow: visible; }
+.feat-list .how { color: var(--accent); }
+.chip { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-size: 11px; vertical-align: 1px; }
+.chip.new { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
