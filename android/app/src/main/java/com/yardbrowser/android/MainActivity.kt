@@ -72,7 +72,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private lateinit var trailBtn: ImageView
     private lateinit var progress: View
     private lateinit var content: FrameLayout
-    lateinit var gecko: GeckoView; private set
+    lateinit var gecko: YardGeckoView; private set
+    private lateinit var area: FrameLayout
+    private lateinit var pullChip: ImageView
+    private var pullArmed = false
     private lateinit var bottomBar: SwipeBar
     private lateinit var backBtn: View
     private lateinit var tabsBtn: TextView
@@ -88,6 +91,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     // Scrolling down a page tucks the address bar away and makes the Yard bar
     // smaller, so the page gets more room. Scrolling up brings them back.
     private var barsSmall = false
+    /** How far the address bar has slid up (0 = fully shown, -topH = hidden). */
+    private var barOffset = 0f
+    private var barAnim: android.animation.ValueAnimator? = null
+    private val topH get() = dp(64)
+    /** Called when the tabs screen should show a fresh picture of this tab. */
+    var thumbReady: (() -> Unit)? = null
     private var lastScrollY = 0
     private var scrollRun = 0
     private var scrollQuietUntil = 0L
@@ -194,6 +203,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private fun buildUi() {
         barLabels.clear(); barsSmall = false
+        barAnim?.cancel(); barAnim = null
         root = FrameLayout(this).apply { setBackgroundColor(pal.bg) }
         main = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
@@ -226,22 +236,37 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             setPadding(dp(14), dp(8), dp(14), dp(8))
             setBackgroundColor(pal.bg)
         }
-        main.addView(topBar, lp(MATCH, WRAP))
+        // The address bar sits over the top of the page area and slides away
+        // while you read, so the page itself never moves or resizes.
+        area = FrameLayout(this)
 
         // Page area: the page sits on a rounded card, like the desktop app.
         // Watches the finger on the page (without taking it), so the bars make room
         // even on sites that scroll a box inside the page rather than the page itself.
         content = object : FrameLayout(this) {
             override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { pageTouched(e); return super.dispatchTouchEvent(e) }
-        }.apply {
-            background = round(pal.bg, dp(16).toFloat(), dp(1), pal.line)
-            clipToOutline = true
-        }
-        gecko = GeckoView(this)
+        }.apply { clipToOutline = true }
+        gecko = YardGeckoView(this).apply { onPull = { d, released -> pulled(d, released) } }
         content.addView(gecko, flp(MATCH, MATCH))
         progress = View(this).apply { setBackgroundColor(pal.accent); visibility = View.GONE }
         content.addView(progress, flp(0, dp(2), Gravity.TOP or Gravity.START))
-        main.addView(content, lp(MATCH, 0, 1f).apply { setMargins(dp(8), 0, dp(8), 0) })
+        area.addView(content, flp(MATCH, MATCH))
+        cardStyle()
+        area.addView(topBar, flp(MATCH, topH, Gravity.TOP))
+        // Pull down at the top of a page to reload it.
+        pullChip = ImageView(this).apply {
+            setImageResource(R.drawable.ic_reload)
+            imageTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+            background = round(pal.surface, dp(20).toFloat(), dp(1), pal.line)
+            elevation = dp(4).toFloat()
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            alpha = 0f; visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        area.addView(pullChip, flp(dp(40), dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        main.addView(area, lp(MATCH, 0, 1f))
+        gecko.setDynamicToolbarMaxHeight(topH)
+        applyBarOffset(0f)
 
         // Find in page
         findText = EditText(this).apply {
@@ -330,6 +355,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
         root.addView(main, flp(MATCH, MATCH))
         root.addView(notice, flp(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(14), 0, dp(14), dp(86)) })
+        barOffset = 0f
         setContentView(root)
 
         // Room for the phone's status bar, navigation bar and keyboard.
@@ -377,6 +403,71 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val items = mutableListOf("New tab" to { newTab(false, true); Unit }, "New private tab" to { newTab(true, true); Unit })
         if (t != null) items += "Close this tab" to { closeTab(t) }
         dialog().setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    /** The start page sits below the address bar (which never hides there). */
+    private fun startLp() = flp(MATCH, MATCH).apply { topMargin = topH }
+
+    /** The page card: rounded with a thin edge, or edge to edge for full-screen video. */
+    private fun cardStyle() {
+        val full = fullScreen
+        content.background = if (full) null else round(pal.bg, dp(16).toFloat(), dp(1), pal.line)
+        (content.layoutParams as? FrameLayout.LayoutParams)?.let { it.setMargins(if (full) 0 else dp(8), 0, if (full) 0 else dp(8), 0); content.layoutParams = it }
+    }
+
+    /** Places the address bar t pixels up (0 = shown) and tells the engine how much of the page it covers. */
+    private fun applyBarOffset(t: Float) {
+        barOffset = t
+        val room = if (fullScreen) 0f else topH + t
+        topBar.translationY = t
+        gecko.translationY = room
+        progress.translationY = room
+        // The page is as tall as the whole card; the part pushed below the card is clipped.
+        gecko.setVerticalClipping(-room.toInt())
+        if (pullChip.visibility != View.VISIBLE) pullChip.translationY = room
+    }
+
+    private fun slideBar(to: Float, animate: Boolean) {
+        barAnim?.cancel(); barAnim = null
+        if (!animate || reduceMotion()) { applyBarOffset(to); return }
+        barAnim = android.animation.ValueAnimator.ofFloat(barOffset, to).apply {
+            duration = 180
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { applyBarOffset(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    // ---- pull down to reload
+
+    private fun pulled(d: Float, released: Boolean) {
+        val t = app.current ?: return
+        if (t.home || fullScreen || panel != null || findBar.visibility == View.VISIBLE) return
+        val trigger = dp(64).toFloat()
+        val shown = minOf(d * 0.5f, dp(96).toFloat())
+        val base = topH + barOffset
+        if (released) {
+            pullArmed = false
+            if (shown >= trigger) {
+                t.session.reload()
+                pullChip.animate().rotationBy(360f).alpha(0f).setDuration(420).withEndAction { pullChip.visibility = View.GONE; pullChip.rotation = 0f }.start()
+            } else hidePull(base)
+            return
+        }
+        if (shown <= 0f) { hidePull(base); return }
+        if (pullChip.visibility != View.VISIBLE) { pullChip.animate().cancel(); pullChip.visibility = View.VISIBLE }
+        pullChip.translationY = base - dp(44) + shown
+        pullChip.alpha = minOf(1f, shown / trigger)
+        pullChip.rotation = shown * 2.5f
+        val armed = shown >= trigger
+        if (armed && !pullArmed) pullChip.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        pullArmed = armed
+    }
+
+    private fun hidePull(base: Float) {
+        pullArmed = false
+        if (pullChip.visibility != View.VISIBLE) return
+        pullChip.animate().alpha(0f).translationY(base - dp(44)).setDuration(160).withEndAction { pullChip.visibility = View.GONE }.start()
     }
 
     /** Opens Yard Search; on a page it starts with that page's actions. */
@@ -517,6 +608,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         gecko.releaseSession()
         startPage = null; privateStart = null; panel = null
         buildUi()
+        // A cover in the new colours fades away while the page is drawn again,
+        // so switching between normal and private tabs doesn't flash.
+        if (!reduceMotion()) {
+            val cover = View(this).apply { setBackgroundColor(pal.bg) }
+            root.addView(cover, flp(MATCH, MATCH))
+            cover.animate().alpha(0f).setStartDelay(120).setDuration(220).withEndAction { root.removeView(cover) }.start()
+        }
     }
 
     fun closeTab(t: Tab) {
@@ -565,8 +663,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private fun showPageOrHome() {
         val t = app.current ?: return
         if (t.home) {
-            val sp = if (t.private) (privateStart ?: StartPage(this, true).also { privateStart = it; content.addView(it, 1, flp(MATCH, MATCH)) })
-            else (startPage ?: StartPage(this, false).also { startPage = it; content.addView(it, 1, flp(MATCH, MATCH)) })
+            val sp = if (t.private) (privateStart ?: StartPage(this, true).also { privateStart = it; content.addView(it, 1, startLp()) })
+            else (startPage ?: StartPage(this, false).also { startPage = it; content.addView(it, 1, startLp()) })
             sp.visibility = View.VISIBLE
             sp.refresh()
             (if (t.private) startPage else privateStart)?.visibility = View.GONE
@@ -850,6 +948,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             android.view.MotionEvent.ACTION_POINTER_DOWN -> scrollRun = 0
             android.view.MotionEvent.ACTION_MOVE -> {
                 if (e.pointerCount > 1) return   // pinching to zoom
+                if (gecko.shouldPinOnScreen()) return   // dragging something on the page
                 val d = (touchLastY - e.rawY).toInt()
                 touchLastY = e.rawY
                 // The page moves under the finger while the bars change; ignore that jolt.
@@ -872,10 +971,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         scrollRun = 0
         scrollQuietUntil = android.os.SystemClock.uptimeMillis() + 450
         if (animate && !reduceMotion()) {
-            android.transition.TransitionManager.beginDelayedTransition(main,
+            android.transition.TransitionManager.beginDelayedTransition(bottomBar,
                 android.transition.AutoTransition().apply { duration = 180 })
         }
-        topBar.visibility = if (small) View.GONE else View.VISIBLE
+        slideBar(if (small) -topH.toFloat() else 0f, animate)
         barLabels.forEach { it.visibility = if (small) View.GONE else View.VISIBLE }
         val m = dp(if (small) 36 else 50)
         yMark.layoutParams = (yMark.layoutParams as LinearLayout.LayoutParams).apply { width = m; height = m }
@@ -894,15 +993,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             topBar.visibility = View.GONE; bottomBar.visibility = View.GONE
             ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             ctl.hide(WindowInsetsCompat.Type.systemBars())
-            (content.layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, 0, 0)
-            content.background = null
         } else {
             topBar.visibility = View.VISIBLE; bottomBar.visibility = View.VISIBLE
             ctl.show(WindowInsetsCompat.Type.systemBars())
-            (content.layoutParams as LinearLayout.LayoutParams).setMargins(dp(6), 0, dp(6), 0)
-            content.background = round(pal.bg, dp(14).toFloat(), dp(1), pal.line)
         }
-        content.requestLayout()
+        // The same card as before the video, every time.
+        cardStyle()
+        gecko.setDynamicToolbarMaxHeight(if (full) 0 else topH)
+        applyBarOffset(0f)
         ViewCompat.requestApplyInsets(root)
     }
 
@@ -1108,6 +1206,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             setPadding(dp(14), dp(8), dp(12), dp(8))
             setOnClickListener { notice.visibility = View.GONE; onAction?.invoke() }
         })
+        (notice.layoutParams as? FrameLayout.LayoutParams)?.let {
+            it.bottomMargin = if (bottomBar.visibility == View.VISIBLE && bottomBar.height > 0) bottomBar.height + dp(12) else dp(16)
+            notice.layoutParams = it
+        }
         notice.visibility = View.VISIBLE
         handler.removeCallbacks(hideNotice)
         handler.postDelayed(hideNotice, if (action != null) 6000 else 3500)
@@ -1210,29 +1312,37 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     // ---- panels (tabs, history, settings …)
 
-    fun showPanel(v: View) {
-        closePanel()
+    fun showPanel(v: View, animate: Boolean = true) {
+        closePanel(animate = false)
         hideKeyboard()
         panel = v
         root.addView(v, flp(MATCH, MATCH))
-        v.alpha = 0f; v.translationY = dp(24).toFloat()
-        v.animate().alpha(1f).translationY(0f).setDuration(160).start()
+        if (animate && !reduceMotion()) {
+            v.alpha = 0f; v.translationY = dp(24).toFloat()
+            v.animate().alpha(1f).translationY(0f).setDuration(160).start()
+        }
     }
 
-    fun closePanel() {
+    fun closePanel(animate: Boolean = true) {
         val v = panel ?: return
         panel = null
-        root.removeView(v)
+        thumbReady = null
+        if (animate && !reduceMotion()) {
+            v.isEnabled = false
+            v.animate().cancel()
+            v.animate().alpha(0f).translationY(dp(16).toFloat()).setDuration(140)
+                .withEndAction { (v.parent as? android.view.ViewGroup)?.removeView(v) }.start()
+        } else (v.parent as? android.view.ViewGroup)?.removeView(v)
         if (app.current?.home == true) currentStart()?.refresh()
     }
 
+    /** Whether this panel is the one showing. */
+    fun isShowing(v: View) = panel === v
+
     private fun showTabs() {
         val t = app.current
-        if (t == null) { Panels(this).tabs(); return }
-        var shown = false
-        val go = { if (!shown) { shown = true; Panels(this).tabs() } }
-        capture(t) { go() }
-        handler.postDelayed({ go() }, 250)
+        Panels(this).tabs()
+        if (t != null && !t.home) capture(t) { thumbReady?.invoke() }
     }
 
     /** Settings changed: rebuild the screen in the new look; tabs stay open. */

@@ -42,6 +42,8 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
     private var newsAt = 0L
     private var newsCountry = ""
     private var loadingNews = false
+    /** Fresh stories that arrived while you were reading further down; shown when you're back at the top. */
+    private var pendingNews: List<Story>? = null
     private var weatherAt = 0L
     private var weatherCity = ""
 
@@ -379,7 +381,11 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
                 if (list.isNotEmpty()) {
                     newsAt = System.currentTimeMillis()
                     News.save(act, code, list)
-                    if (code == app.prefs.country) drawNews(list, fromSave = false)
+                    if (code == app.prefs.country) {
+                        // Don't swap the stories under someone who is reading them.
+                        if (!force && scrollY > act.dp(40) && newsBox.childCount > 1) pendingNews = list
+                        else { pendingNews = null; drawNews(list, fromSave = false) }
+                    }
                     Io.bg.execute { Pictures.trim(act) }
                 } else if (newsBox.childCount <= 1) {
                     newsBox.removeAllViews()
@@ -451,6 +457,11 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
         brief.setOnClickListener { act.open(s.link) }
         brief.visibility = View.VISIBLE
         if (animate) { texts.alpha = 0f; thumb.alpha = 0f; texts.animate().alpha(1f).setDuration(350).start(); thumb.animate().alpha(1f).setDuration(350).start() }
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        if (t <= act.dp(8)) pendingNews?.let { pendingNews = null; drawNews(it, fromSave = false) }
     }
 
     override fun onDetachedFromWindow() {

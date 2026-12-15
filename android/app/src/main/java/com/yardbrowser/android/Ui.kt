@@ -213,3 +213,52 @@ class SwipeBar(ctx: Context, private val onSwipe: (Int) -> Unit) : LinearLayout(
         return true
     }
 }
+
+/** A card you can swipe sideways to dismiss (tabs). Taps still open it. */
+class SwipeCard(ctx: Context, private val onAway: () -> Unit) : LinearLayout(ctx) {
+    private var downX = 0f
+    private var downY = 0f
+    private var swiping = false
+    private var cancelled = false
+    private val slop = ctx.dp(24)
+
+    init { orientation = VERTICAL }
+
+    private fun track(e: android.view.MotionEvent) {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; swiping = false; cancelled = false }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = kotlin.math.abs(e.rawX - downX); val dy = kotlin.math.abs(e.rawY - downY)
+                if (!swiping && dx > slop && dx > dy * 2) { swiping = true; parent?.requestDisallowInterceptTouchEvent(true) }
+            }
+        }
+    }
+
+    override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean { track(e); return swiping }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        track(e)
+        if (!swiping) return super.onTouchEvent(e)
+        if (!cancelled) {
+            // No tap after a swipe.
+            val c = android.view.MotionEvent.obtain(e); c.action = android.view.MotionEvent.ACTION_CANCEL
+            super.onTouchEvent(c); c.recycle(); cancelled = true; isPressed = false
+        }
+        val dx = e.rawX - downX
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_MOVE -> {
+                translationX = dx
+                alpha = 1f - minOf(0.8f, kotlin.math.abs(dx) / maxOf(1, width))
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                swiping = false
+                if (e.actionMasked == android.view.MotionEvent.ACTION_UP && kotlin.math.abs(dx) > width * 0.35f) {
+                    animate().translationX(if (dx > 0) width * 1.2f else -width * 1.2f).alpha(0f).setDuration(150)
+                        .withEndAction { onAway() }.start()
+                } else animate().translationX(0f).alpha(1f).setDuration(150).start()
+            }
+        }
+        return true
+    }
+}

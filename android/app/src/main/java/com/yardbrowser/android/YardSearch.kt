@@ -30,8 +30,10 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
     private val handler = Handler(Looper.getMainLooper())
     private var seq = 0
     private var firstAction: (() -> Unit)? = null
-    /** Where the search engine's suggestions go: right under "Search with …". */
-    private var suggestAt = -1
+    /** Where the search engine's suggestions go: always the last thing in the list, so nothing jumps when they arrive. */
+    private var suggestBox: LinearLayout? = null
+    /** The last suggestions, shown at once while new ones load (only those that still fit what's typed). */
+    private var lastSuggest: Pair<String, List<String>>? = null
     private val chipRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
     private val list = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
     private val input = EditText(act)
@@ -156,8 +158,8 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
         })
     }
 
-    private fun row(icon: Int, title: String, sub: String?, trail: Int? = R.drawable.ic_arrow, tint: Int = pal.accent, at: Int = -1, onClick: () -> Unit) {
-        val first = firstAction == null
+    private fun row(icon: Int, title: String, sub: String?, trail: Int? = R.drawable.ic_arrow, tint: Int = pal.accent, into: LinearLayout = list, onClick: () -> Unit) {
+        val first = firstAction == null && into === list
         if (first) firstAction = onClick
         val ri = act.icon(icon, pal, tint, 20).apply {
             background = round(pal.surface, act.dp(11).toFloat(), act.dp(1), pal.line)
@@ -174,7 +176,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
         r.background = ripple(act, pal, if (first && query().isNotEmpty()) round(pal.soft, act.dp(14).toFloat()) else null, act.dp(14).toFloat())
         r.contentDescription = listOfNotNull(title, sub).joinToString(", ")
         r.setOnClickListener { onClick() }
-        if (at in 0..list.childCount) list.addView(r, at) else list.addView(r)
+        into.addView(r)
     }
 
     private fun hint(text: String) {
@@ -205,7 +207,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
     private fun draw() {
         list.removeAllViews()
         firstAction = null
-        suggestAt = -1
+        suggestBox = null
         val mySeq = ++seq
         val q = query()
         if (q.isEmpty()) { drawEmpty(); return }
@@ -239,16 +241,15 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
             }
             "Ask Yard" -> {
                 row(R.drawable.ic_spark, q, "Ask Yard · ${askName(q)}") { ask(q) }
-                suggestionsLater(mySeq, q, asQuestions = true)
                 hint(if (askEngine().auto) "Auto picks Claude, ChatGPT or Perplexity for each question and opens it with your question. Change it in Settings › Search." else "Ask Yard opens ${askEngine().name}, which reads the question you type. Change it in Settings › Search.")
+                suggestionsLater(mySeq, q, asQuestions = true)
                 return
             }
             "Web" -> {
                 if (isAddress) row(R.drawable.ic_globe, prettyUrl(url), "Open this site") { openUrl(url) }
                 row(R.drawable.ic_search, q, "Search with ${engine().name}") { web(q) }
-                suggestAt = list.childCount
-                if (!private) suggestionsLater(mySeq, q, asQuestions = false)
                 if (private) hint("Private: nothing you type here is kept, and search suggestions are off.")
+                else suggestionsLater(mySeq, q, asQuestions = false)
                 return
             }
         }
@@ -274,11 +275,11 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
             }
         }
 
-        val askRow = {
-            heading("Ask Yard")
+        val askRow = { withHeading: Boolean ->
+            if (withHeading) heading("Ask Yard")
             row(R.drawable.ic_spark, q, "Ask Yard · ${askName(q)}") { ask(q) }
         }
-        if (question && !private && sum == null) askRow()
+        if (question && !private && sum == null) askRow(true)
 
         val otherTabs = tabs.filter { it.url != top?.first }.take(2)
         if (otherTabs.isNotEmpty()) {
@@ -298,10 +299,10 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
 
         heading("Search the web")
         row(R.drawable.ic_search, q, "Search with ${engine().name}") { web(q) }
-        suggestAt = list.childCount
-        if (!private) suggestionsLater(mySeq, q, asQuestions = false)
-        if (!question && !private && sum == null && q.length > 2) askRow()
+        // Ask Yard comes before the suggestions, which load last, so it never moves.
+        if (!question && !private && sum == null && q.length > 2) askRow(false)
         if (private) hint("Private: no history or personal suggestions, and nothing you type here is kept.")
+        else suggestionsLater(mySeq, q, asQuestions = false)
     }
 
     /**
@@ -324,18 +325,27 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
     /** The search engine's suggestions, added when they arrive (old ones are dropped). */
     private fun suggestionsLater(mySeq: Int, q: String, asQuestions: Boolean) {
         if (q.length < 2) return
+        val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        list.addView(box, lp(MATCH, WRAP))
+        suggestBox = box
+        fun fill(words: List<String>) {
+            box.removeAllViews()
+            words.filter { !it.equals(q, true) }.take(5).forEach { s ->
+                if (asQuestions) row(R.drawable.ic_spark, s, "Ask Yard", into = box) { ask(s) }
+                else row(R.drawable.ic_search, s, null, R.drawable.ic_arrow, pal.muted, into = box) { web(s) }
+            }
+        }
+        // Keep last time's suggestions that still fit, so the list doesn't empty and refill on every letter.
+        lastSuggest?.let { (oldQ, old) -> if (q.startsWith(oldQ, true)) fill(old.filter { it.startsWith(q, true) }) }
         handler.postDelayed({
             if (mySeq != seq) return@postDelayed
             val e = engine()
             Io.bg.execute {
                 val got = Net.suggestions(e, q)
                 Net.ui {
-                    if (mySeq != seq || !root.isAttachedToWindow) return@ui
-                    got.filter { !it.equals(q, true) }.take(5).forEach { s ->
-                        if (asQuestions) row(R.drawable.ic_spark, s, "Ask Yard") { ask(s) }
-                        else if (suggestAt >= 0) row(R.drawable.ic_search, s, null, R.drawable.ic_arrow, pal.muted, at = suggestAt++) { web(s) }
-                        else row(R.drawable.ic_search, s, null, R.drawable.ic_arrow, pal.muted) { web(s) }
-                    }
+                    if (mySeq != seq || !root.isAttachedToWindow || suggestBox !== box) return@ui
+                    if (got.isNotEmpty()) lastSuggest = q to got
+                    fill(got)
                 }
             }
         }, 150)

@@ -25,7 +25,7 @@ class Panels(private val act: MainActivity) {
     private val pal = act.pal
     private val app = act.app
 
-    private class Page(val root: LinearLayout, val list: LinearLayout, val actions: LinearLayout)
+    private class Page(val root: LinearLayout, val list: LinearLayout, val actions: LinearLayout, val scroll: ScrollView)
 
     private fun page(title: String): Page {
         val actions = act.row()
@@ -43,7 +43,7 @@ class Panels(private val act: MainActivity) {
             addView(head, lp(MATCH, WRAP))
             addView(scroll, lp(MATCH, 0, 1f))
         }
-        return Page(root, list, actions)
+        return Page(root, list, actions, scroll)
     }
 
     private fun textAction(p: Page, text: String, color: Int = pal.accent, on: () -> Unit) {
@@ -95,18 +95,28 @@ class Panels(private val act: MainActivity) {
 
     // ---- tabs
 
-    fun tabs(showPrivate: Boolean = app.current?.private == true) {
+    private var tabsScroll: ScrollView? = null
+
+    /** Draws the tabs screen again in place (after closing a tab), keeping where you were. */
+    private fun redrawTabs(showPrivate: Boolean) {
+        val y = tabsScroll?.scrollY ?: 0
+        act.closePanel(animate = false)
+        tabs(showPrivate, y, animate = false)
+    }
+
+    fun tabs(showPrivate: Boolean = app.current?.private == true, scrollTo: Int = 0, animate: Boolean = true) {
         val p = page("Your tabs")
+        tabsScroll = p.scroll
         p.actions.addView(act.iconButton(R.drawable.ic_plus, pal, "New tab", pal.accent) { act.closePanel(); act.newTab(showPrivate, true) })
         val normal = app.tabs.filter { !it.private }
         val priv = app.tabs.filter { it.private }
         val chips = act.row(
-            act.pill("Normal · ${normal.size}", pal, !showPrivate) { act.closePanel(); tabs(false) },
-            act.pill("Private · ${priv.size}", pal, showPrivate) { act.closePanel(); tabs(true) },
+            act.pill("Normal · ${normal.size}", pal, !showPrivate) { act.closePanel(animate = false); tabs(false, animate = false) },
+            act.pill("Private · ${priv.size}", pal, showPrivate) { act.closePanel(animate = false); tabs(true, animate = false) },
         )
         (chips.getChildAt(0).layoutParams as? LinearLayout.LayoutParams)?.marginEnd = act.dp(8)
         p.list.addView(chips, lp(MATCH, WRAP).apply { setMargins(act.dp(4), act.dp(4), 0, act.dp(8)) })
-        p.list.addView(act.label(if (showPrivate) "A separate private session. Nothing here is kept after you close it." else "Pick up where you left off. Swipe the bottom bar to move between tabs.", pal, 13f, pal.muted, lines = 0).apply {
+        p.list.addView(act.label(if (showPrivate) "A separate private session. Nothing here is kept after you close it. Swipe a tab sideways to close it." else "Swipe a tab sideways to close it. Swipe the bottom bar to move between tabs.", pal, 13f, pal.muted, lines = 0).apply {
             setPadding(act.dp(6), 0, act.dp(6), act.dp(6))
         })
         val list = if (showPrivate) priv else normal
@@ -122,13 +132,13 @@ class Panels(private val act: MainActivity) {
                     background = ripple(act, pal, round(pal.primary, act.dp(15).toFloat()), act.dp(15).toFloat())
                     layoutParams = lp(MATCH, act.dp(50)).apply { topMargin = act.dp(18) }
                     contentDescription = "Unlock private tabs"
-                    setOnClickListener { act.unlockPrivate { act.closePanel(); tabs(true) } }
+                    setOnClickListener { act.unlockPrivate { act.closePanel(animate = false); tabs(true, animate = false) } }
                 },
             ).apply {
                 setPadding(act.dp(24), act.dp(28), act.dp(24), act.dp(24))
                 background = round(pal.surface, act.dp(20).toFloat(), act.dp(1), pal.line)
             }, lp(MATCH, WRAP).apply { setMargins(act.dp(4), act.dp(10), act.dp(4), 0) })
-            act.showPanel(p.root)
+            act.showPanel(p.root, animate)
             return
         }
         val grid = GridLayout(act).apply { columnCount = 2 }
@@ -144,7 +154,11 @@ class Panels(private val act: MainActivity) {
                     .setNegativeButton(android.R.string.cancel, null).show()
             }
         }, lp(MATCH, WRAP))
-        act.showPanel(p.root)
+        act.showPanel(p.root, animate)
+        if (scrollTo > 0) p.scroll.post { p.scroll.scrollTo(0, scrollTo) }
+        // The picture of the current tab arrives a moment after the screen opens.
+        val root = p.root
+        act.thumbReady = { if (act.isShowing(root)) redrawTabs(showPrivate) }
     }
 
     private fun newTabCard(private: Boolean, w: Int): View {
@@ -187,11 +201,11 @@ class Panels(private val act: MainActivity) {
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
             }, flp(MATCH, MATCH))
         }
-        val close = act.iconButton(R.drawable.ic_close, pal, "Close tab", pal.text) {
+        val closeIt = {
             act.closeTab(t)
-            act.closePanel()
-            tabs(t.private && app.tabs.any { it.private })
-        }.apply {
+            redrawTabs(t.private && app.tabs.any { it.private })
+        }
+        val close = act.iconButton(R.drawable.ic_close, pal, "Close tab", pal.text) { closeIt() }.apply {
             background = ripple(act, pal, round(pal.surface, act.dp(16).toFloat()), act.dp(16).toFloat())
             setPadding(act.dp(7), act.dp(7), act.dp(7), act.dp(7))
         }
@@ -199,7 +213,7 @@ class Panels(private val act: MainActivity) {
         val title = act.label(if (t.home) (if (t.private) "Private start page" else "Start page") else t.title.ifBlank { prettyUrl(t.url) }, pal, 13f, pal.text, bold = true).apply {
             setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(4))
         }
-        val card = act.column(thumb, title)
+        val card = SwipeCard(act) { closeIt() }.apply { addView(thumb); addView(title) }
         thumb.layoutParams = lp(MATCH, act.dp(140))
         card.setPadding(act.dp(6), act.dp(6), act.dp(6), act.dp(6))
         card.background = ripple(act, pal, round(pal.surface, act.dp(18).toFloat(), act.dp(if (cur) 2 else 1), if (cur) pal.accent else pal.line), act.dp(18).toFloat())
