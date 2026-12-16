@@ -661,3 +661,16 @@ body.compact #sidebar button[data-page].active::before { left: -5px; }
 #copy-link.copied { color: var(--accent); }
 #copy-link.copied .chain { display: none; }
 #copy-link.copied .tick { display: block; }
+
+/* ---- Side by Side */
+#stage-a, #stage-b { position: fixed; display: none; pointer-events: none; border-radius: 15px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 18px 50px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4); transition: box-shadow .15s var(--ease); }
+#stage-a.on, #stage-b.on { display: block; }
+#stage-a.active, #stage-b.active { box-shadow: 0 0 0 2px var(--gold), 0 18px 50px rgba(0, 0, 0, 0.55); }
+[data-theme='light'] #stage-a, [data-theme='light'] #stage-b { box-shadow: 0 0 0 1px rgba(36, 41, 54, 0.1), 0 14px 40px rgba(36, 41, 54, 0.14); }
+[data-theme='light'] #stage-a.active, [data-theme='light'] #stage-b.active { box-shadow: 0 0 0 2px var(--gold), 0 14px 40px rgba(36, 41, 54, 0.14); }
+#split-bar { position: fixed; display: none; cursor: col-resize; z-index: 5; }
+#split-bar.on { display: grid; place-items: center; }
+#split-bar span { width: 4px; height: 44px; border-radius: 3px; background: var(--muted); opacity: .55; transition: opacity .15s, background .15s; }
+#split-bar:hover span { opacity: 1; background: var(--gold); }
+.tab.split::after { content: ''; position: absolute; left: 3px; top: 50%; width: 3px; height: 14px; margin-top: -7px; border-radius: 2px; background: var(--gold); }

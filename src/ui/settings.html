@@ -218,6 +218,26 @@
         <div><div class="label">Continue where you left off</div><div class="hint">Your tabs come back when you open Yard again. Private tabs never do.</div></div>
         <label class="switch"><input type="checkbox" id="restoreTabs"><span></span></label>
       </div>
+      <div class="row work-row">
+        <div class="grow">
+          <div class="label">Lock private tabs with a PIN</div>
+          <div class="hint" id="plock-hint">Private tabs stay hidden behind a lock until you enter your PIN, and lock again when you go back to a normal tab. Good for a shared computer.</div>
+          <form id="plock-on" class="work-form">
+            <div class="pin-row">
+              <input id="plock-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" placeholder="Choose a PIN (4–8 digits)" aria-label="PIN">
+              <input id="plock-pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" placeholder="PIN again" aria-label="PIN again">
+              <button class="btn primary" type="submit">Turn on</button>
+            </div>
+          </form>
+          <form id="plock-off" class="work-form" hidden>
+            <div class="pin-row">
+              <input id="plock-off-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Your PIN" aria-label="Your PIN">
+              <button class="btn" type="submit">Turn off the lock</button>
+            </div>
+          </form>
+          <span id="plock-msg" class="hint"></span>
+        </div>
+      </div>
       <div class="row">
         <div><div class="label">Sleeping tabs</div><div class="hint">Tabs you haven't looked at for 30 minutes give their memory back, so Yard stays fast. They wake up when you open them. Tabs playing sound never sleep.</div></div>
         <label class="switch"><input type="checkbox" id="sleepTabs"><span></span></label>

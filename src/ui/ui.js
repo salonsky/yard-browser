@@ -70,6 +70,8 @@ function renderTabs() {
         window.yard.activateTab(tab.id);
       }
     });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); window.yard.tabMenu(tab.id, e.clientX, e.clientY); });
+    el.classList.toggle('split', (state.splitIds || []).includes(tab.id));
     tablist.appendChild(el);
   }
 }
@@ -664,4 +666,13 @@ window.yard.onStage((s) => {
   };
   put($('stage'), s && s.page);
   put($('stage-panel'), s && s.panel);
+  // Side by Side: two cards, the active one outlined, and the divider between them.
+  const sp = s && s.split;
+  put($('stage-a'), sp && sp.a);
+  put($('stage-b'), sp && sp.b);
+  put($('split-bar'), sp && sp.divider);
+  $('stage-a').classList.toggle('active', !!sp && sp.active === 'a');
+  $('stage-b').classList.toggle('active', !!sp && sp.active === 'b');
 });
+$('split-bar').addEventListener('mousedown', (e) => { if (e.button === 0) { e.preventDefault(); window.yard.splitDragStart(); } });
+$('split-bar').addEventListener('dblclick', () => window.yard.splitEqual());

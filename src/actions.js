@@ -59,6 +59,15 @@ function match(text, ctx = {}) {
     }
   } else if (/^close (this |the )?(tab|page)$/.test(q)) add('close-this', 'Close this tab', '');
 
+  // Side by Side: "side by side", "split screen", "split with youtube", "end split"
+  if (/^(end|close|stop|exit) (side by side|split( screen| view)?)$/.test(q)) add('split:end', 'End Side by Side', 'Back to one page');
+  else if ((m = q.match(/^(side by side|split( screen| view)?|two pages)( with (.+))?$/))) {
+    const word = (m[4] || '').trim();
+    const hits = word ? tabs.filter((t) => !t.active && `${hostOf(t.url)} ${t.title || ''}`.toLowerCase().includes(word)) : [];
+    if (hits.length) add(`split:${hits[0].id}`, `Side by Side with ${hits[0].title || hostOf(hits[0].url)}`, 'Two pages in one window');
+    else add('split:new', 'Side by Side', 'This page and a new tab, in one window');
+  }
+
   // Look: "dark mode", "make it darker", "light theme"
   if (/^(make (it|the browser|yard|this) )?(dark(er)?|night)( mode| theme)?$|^(turn on |switch to )?dark (mode|theme)$/.test(q)) {
     add('theme:dark', 'Switch to the dark look', ctx.theme === 'dark' ? 'It’s already dark' : 'Yard’s navy and gold');
@@ -75,6 +84,8 @@ function match(text, ctx = {}) {
     if (/^translate( (this|the))?( page| site| website)?( (to|into) english)?$/.test(q)) add('translate', 'Translate this page', 'Into English, with your AI');
     if (/^(bookmark|save|star) (this|the page|this page|it)$/.test(q)) add('bookmark', 'Bookmark this page', ctx.page.title || '');
     if (/^print( (this|the))?( page)?$/.test(q)) add('print', 'Print this page', '');
+    if (/^(install|pin|add)( this)?( (site|page|website))? as (an )?app$|^make (this|it) an app$/.test(q)) add('install-app', 'Install this site as an app', `${hostOf(ctx.page.url)} in its own window, with its own icon`);
+    if (/^(reset|fix|clear) (this )?(site|website)( data)?$|^sign out of this site$/.test(q)) add('reset-site', 'Reset this site', `Sign out of ${hostOf(ctx.page.url)} and clear what it saved`);
     m = q.match(/^find (.+?) on (this |the )?page$/);
     if (m) add(`find:${m[1].slice(0, 100)}`, `Find “${m[1]}” on this page`, '');
     else if (/^find( on)?( this)? page$/.test(q)) add('find:', 'Find on this page', 'Ctrl+F');

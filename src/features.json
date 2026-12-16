@@ -1,8 +1,14 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.25.0", "date": "2026-12-16", "items": [
+      "Side by Side: two pages in one window, with a divider you can drag. Menu › Side by Side, right-click a tab, or type \"side by side\".",
+      "Install a site as an app: WhatsApp, Gmail or your booking page get their own icon and window. Menu › Install this site as an app.",
+      "Lock private tabs with a PIN on the computer too. Settings › Tabs.",
+      "Reset this site: signs you out of one site and clears what it saved, when it misbehaves. Menu › Reset this site."
+    ] },
     { "version": "0.24.1", "date": "2026-12-16", "items": [
       "On Android, Quick access, tabs, history and bookmarks show each site's own icon instead of a letter.",
       "On Android, pop-ups (the long-press menu, site permission questions, site info and website alerts) now use Yard's colours instead of Android's plain grey."
@@ -78,13 +84,15 @@
       "id": "tabs", "title": "Tabs and browsing",
       "items": [
         { "name": "Private tabs", "what": "Nothing is kept: no history, and cookies are wiped when you close them.", "how": "Menu › New private tab (Ctrl+Shift+N on the computer).", "on": ["computer", "android"] },
-        { "name": "Lock private tabs", "what": "Private tabs open only with your fingerprint, face or phone PIN.", "how": "Settings › Privacy › Lock private tabs.", "on": ["android"], "since": "0.21.6" },
+        { "name": "Lock private tabs", "what": "Private tabs open only with your fingerprint, face or PIN, and lock again when you leave them.", "how": "On Android: Settings › Privacy › Lock private tabs. On the computer: Settings › Tabs › Lock private tabs with a PIN.", "on": ["computer", "android"], "since": "0.21.6" },
         { "name": "Continue where you left off", "what": "Your tabs come back when you open Yard again. Private tabs never do.", "how": "On by default.", "on": ["computer", "android"] },
         { "name": "More room while scrolling", "what": "The address bar slides away while you read and comes back when you scroll up.", "how": "Settings › Look › More room while scrolling.", "on": ["android"], "since": "0.22.1" },
         { "name": "Pull down to reload", "what": "Reload a page by pulling down from its top.", "how": "At the top of a page, pull down until the arrow turns, then let go.", "on": ["android"], "since": "0.22.1" },
         { "name": "Swipe tabs", "what": "Swipe the bottom bar to move between tabs, and swipe a tab sideways on the tabs screen to close it.", "how": "On the bottom bar, or on the tabs screen.", "on": ["android"], "since": "0.22.1" },
         { "name": "Sleeping tabs", "what": "Tabs you haven't used for 30 minutes give their memory back so Yard stays fast.", "how": "On by default.", "on": ["computer"] },
         { "name": "Bookmarks, history and downloads", "what": "Save pages, find where you've been and open what you downloaded.", "how": "In the menu. On the computer, Ctrl+D bookmarks a page.", "on": ["computer", "android"] },
+        { "name": "Side by Side", "what": "Two pages in one window, like your booking page next to WhatsApp, with a divider you can drag.", "how": "Menu › Side by Side, right-click a tab, or type \"side by side\" in the address bar. Double-click the divider for equal sizes.", "on": ["computer"], "since": "0.25.0" },
+        { "name": "Install a site as an app", "what": "A site you use all day gets its own icon on your desktop and taskbar, and opens in its own window, signed in.", "how": "Open the site, then Menu › Install this site as an app.", "on": ["computer"], "since": "0.25.0" },
         { "name": "Copy link", "what": "Copy the address of the page you're on in one tap, ready to paste into WhatsApp, an email or a post.", "how": "The link button next to the star on the computer, or Menu › Copy link. On Android, Menu › Copy link.", "on": ["computer", "android"], "since": "0.23.3" },
         { "name": "Find on page", "what": "Find words on the page you're reading.", "how": "Menu › Find, or Ctrl+F.", "on": ["computer", "android"] },
         { "name": "Desktop site and Add to Home screen", "what": "See a site's full computer version, or put a site on your phone's home screen.", "how": "Menu on a page.", "on": ["android"] },
@@ -105,6 +113,7 @@
         { "name": "Sites ask first", "what": "Camera, microphone and location are only used when you allow a site, and Yard remembers your answer.", "how": "A bar or box appears when a site asks.", "on": ["computer", "android"] },
         { "name": "Saved passwords", "what": "Yard offers to save a password when you sign in and fills it in next time, locked with your computer's own protection.", "how": "Settings › Saved passwords.", "on": ["computer"] },
         { "name": "Leave Chrome in a minute", "what": "Bring bookmarks, history and passwords over from Chrome, Edge or Brave, and export yours any time.", "how": "Menu › Import from Chrome.", "on": ["computer"] },
+        { "name": "Reset this site", "what": "When one site misbehaves, sign out of it and clear what it saved, without touching other sites.", "how": "Menu › Reset this site, or type \"reset this site\".", "on": ["computer"], "since": "0.25.0" },
         { "name": "Clear browsing data", "what": "Sign out of websites and clear cookies and cached files when a site misbehaves.", "how": "Settings › Clear browsing data.", "on": ["computer", "android"] },
         { "name": "Stays up to date", "what": "New versions install by themselves on the computer, and through Google Play on Android.", "how": "Automatic.", "on": ["computer", "android"] }
       ]

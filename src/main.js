@@ -10,6 +10,7 @@ const path = require('path');
 const sessionCookies = require('./sessionCookies');
 const { pathToFileURL } = require('url');
 const { Store } = require('./store');
+const siteapps = require('./siteapps');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
 const extensionsLib = require('./extensions');
@@ -378,10 +379,11 @@ function tabTitle(tab) {
 function snapshot() {
   const active = activeTab();
   const wc = active ? active.view.webContents : null;
-  const rawUrl = wc ? wc.getURL() : '';
+  const rawUrl = wc && !privateLocked(active) ? wc.getURL() : '';
   const url = isInternal(rawUrl) ? '' : rawUrl;
   return {
     activeId,
+    splitIds: split ? [split.a, split.b] : [],
     url,
     page: pageNameOf(rawUrl),
     chromeHeight: chromeHeightCss(),
@@ -420,9 +422,9 @@ function snapshot() {
     canReopen: closedTabs.length > 0,
     tabs: tabs.map((t) => ({
       id: t.id,
-      title: tabTitle(t),
+      title: privateLocked(t) ? 'Private tab (locked)' : tabTitle(t),
       loading: isLive(t) && t.view.webContents.isLoading(),
-      favicon: t.favicon,
+      favicon: privateLocked(t) ? '' : t.favicon,
       internal: isInternal(tabUrl(t)),
       asleep: !!t.sleep,
       private: !!t.private,
@@ -435,6 +437,116 @@ function push() {
     win.webContents.send('state', snapshot());
   }
   saveSessionSoon();
+}
+
+// ---- Lock private tabs with a PIN: private tabs stay behind a lock screen
+// until the PIN is entered, and lock again when you go back to a normal tab.
+let privateLockStore = null;
+let privateUnlocked = false;
+let privateLockView = null;
+const privateTries = { n: 0, until: 0 };
+const privateLockOn = () => !!(privateLockStore && privateLockStore.data.hash);
+const privateLocked = (tab) => !!(tab && tab.private && privateLockOn() && !privateUnlocked);
+
+function ensurePrivateLockView() {
+  if (privateLockView) return privateLockView;
+  privateLockView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  privateLockView.setBackgroundColor('#0B0E16');
+  privateLockView.webContents.loadURL(UI_BASE + 'privatelock.html').catch(() => {});
+  return privateLockView;
+}
+function hidePrivateLock() {
+  if (privateLockView && win) { try { win.contentView.removeChildView(privateLockView); } catch (_) { /* not attached */ } }
+}
+
+// ---- Yard Side by Side: two tabs in one window, with a divider to drag.
+let split = null; // { a: left tab id, b: right tab id, ratio: share of the left }
+let splitArea = null;
+let splitShield = null;
+const SPLIT_GAP = 10;
+function splitPartner(id) { if (!split) return null; if (split.a === id) return split.b; if (split.b === id) return split.a; return null; }
+function inSplit(id) { return !!split && (split.a === id || split.b === id); }
+
+// Puts a tab beside the active one: an open tab, or a new tab when none is given.
+function openSideBySide(otherId) {
+  const active = activeTab();
+  if (!active || !win) return;
+  if (split) endSideBySide();
+  let other = otherId != null ? tabs.find((t) => t.id === otherId && t.id !== active.id) : null;
+  if (!other) other = createTab(NEWTAB_URL, false, { private: active.private });
+  if (other.sleep) wakeTab(other);
+  split = { a: active.id, b: other.id, ratio: 0.5 };
+  layout();
+  push();
+}
+
+function endSideBySide() {
+  if (!split || !win) return;
+  const partner = tabs.find((t) => t.id === splitPartner(activeId));
+  split = null;
+  splitArea = null;
+  if (partner && partner.view) { try { win.contentView.removeChildView(partner.view); } catch (_) { /* not attached */ } }
+  endSplitDrag();
+  layout();
+  push();
+}
+
+function swapSides() {
+  if (!split) return;
+  split = { a: split.b, b: split.a, ratio: 1 - split.ratio };
+  layout();
+  push();
+}
+
+// Dragging the divider: a see-through layer over the pages follows the mouse until it is let go.
+function startSplitDrag() {
+  if (!split || !win || splitShield) return;
+  splitShield = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  splitShield.setBackgroundColor('#00000000');
+  const [w, h] = win.getContentSize();
+  splitShield.setBounds({ x: 0, y: 0, width: w, height: h });
+  win.contentView.addChildView(splitShield);
+  splitShield.webContents.loadURL(UI_BASE + 'shield.html').catch(() => {});
+}
+function moveSplit(x) {
+  if (!split || !splitArea || typeof x !== 'number' || !Number.isFinite(x)) return;
+  const avail = splitArea.w - splitArea.div;
+  if (avail <= 0) return;
+  split.ratio = Math.min(0.8, Math.max(0.2, (x - splitArea.x - splitArea.div / 2) / avail));
+  layout();
+}
+function endSplitDrag() {
+  if (!splitShield) return;
+  try { win.contentView.removeChildView(splitShield); } catch (_) { /* not attached */ }
+  if (!splitShield.webContents.isDestroyed()) splitShield.webContents.close();
+  splitShield = null;
+  push();
+}
+
+function sideBySideMenu() {
+  if (split && inSplit(activeId)) {
+    return [
+      { label: 'Swap sides', click: () => swapSides() },
+      { label: 'Equal sizes', click: () => { split.ratio = 0.5; layout(); } },
+      { label: 'End Side by Side', click: () => endSideBySide() },
+    ];
+  }
+  const active = activeTab();
+  const others = tabs.filter((t) => active && t.id !== active.id && t.private === active.private);
+  return [
+    { label: 'New tab', click: () => openSideBySide(null) },
+    ...(others.length ? [{ type: 'separator' }] : []),
+    ...others.slice(-12).reverse().map((t) => ({
+      label: (tabTitle(t) || 'Tab').slice(0, 60),
+      click: () => openSideBySide(t.id),
+    })),
+  ];
+}
+
+// Adds a view only if it isn't on screen yet (adding again would move it above everything).
+function attachView(v) {
+  if (!v || !win) return;
+  try { if (!win.contentView.children.includes(v)) win.contentView.addChildView(v); } catch (_) { win.contentView.addChildView(v); }
 }
 
 let lastStage = '';
@@ -455,11 +567,47 @@ function layout() {
   const radius = full ? 0 : Math.round(CARD_RADIUS * uiScale());
   const pageW = Math.max(0, w - x - panel - gap - (panel ? gap : 0));
   const pageH = Math.max(0, h - y - gap);
-  active.view.setBounds({ x, y, width: pageW, height: pageH });
-  try { active.view.setBorderRadius(radius); } catch (_) { /* older Electron */ }
   const s = uiScale();
+  // Private tabs behind the PIN: show the lock screen in their place.
+  if (privateLocked(active)) {
+    for (const t of [active, tabs.find((x) => x.id === splitPartner(active.id))]) {
+      if (t && t.view) { try { win.contentView.removeChildView(t.view); } catch (_) { /* not attached */ } }
+    }
+    const lv = ensurePrivateLockView();
+    lv.setBounds({ x, y, width: pageW, height: pageH });
+    try { lv.setBorderRadius(radius); } catch (_) { /* older Electron */ }
+    win.contentView.addChildView(lv);
+  } else {
+    hidePrivateLock();
+    if (active.view && !active.sleep) attachView(active.view);
+  }
+  // Side by Side: the two tabs share the page area, with a divider between them.
+  const partner = !full && !privateLocked(active) ? tabs.find((t) => t.id === splitPartner(active.id)) : null;
+  let splitStage = null;
+  if (partner && isLive(partner)) {
+    const left = tabs.find((t) => t.id === split.a);
+    const right = tabs.find((t) => t.id === split.b);
+    const div = Math.round(SPLIT_GAP * uiScale());
+    const lw = Math.round((pageW - div) * split.ratio);
+    const rw = Math.max(0, pageW - div - lw);
+    left.view.setBounds({ x, y, width: lw, height: pageH });
+    right.view.setBounds({ x: x + lw + div, y, width: rw, height: pageH });
+    for (const t of [left, right]) { try { t.view.setBorderRadius(radius); } catch (_) { /* older Electron */ } attachView(t.view); }
+    splitArea = { x, w: pageW, div };
+    splitStage = {
+      a: { x: x / s, y: y / s, w: lw / s, h: pageH / s },
+      b: { x: (x + lw + div) / s, y: y / s, w: rw / s, h: pageH / s },
+      divider: { x: (x + lw) / s, y: y / s, w: div / s, h: pageH / s },
+      active: active.id === split.a ? 'a' : 'b',
+    };
+  } else if (!privateLocked(active)) {
+    if (split && inSplit(active.id)) { const p = tabs.find((t) => t.id === splitPartner(active.id)); if (p && p.view) { try { win.contentView.removeChildView(p.view); } catch (_) { /* not attached */ } } }
+    active.view.setBounds({ x, y, width: pageW, height: pageH });
+    try { active.view.setBorderRadius(radius); } catch (_) { /* older Electron */ }
+  }
   const stage = full ? null : {
-    page: { x: x / s, y: y / s, w: pageW / s, h: pageH / s },
+    page: splitStage ? null : { x: x / s, y: y / s, w: pageW / s, h: pageH / s },
+    split: splitStage,
     panel: panel ? { x: (w - panel - gap) / s, y: y / s, w: panel / s, h: pageH / s } : null,
   };
   const key = JSON.stringify(stage);
@@ -476,6 +624,7 @@ function layout() {
   }
   if (searchOpen) layoutSearch();
   if (suggestShown && suggestView) win.contentView.addChildView(suggestView);
+  if (splitShield) win.contentView.addChildView(splitShield); // the divider drag stays on top
 }
 
 // -------------------------------------------------------------- history
@@ -862,6 +1011,10 @@ function makeView(tab) {
     },
   });
   tab.view = view;
+  // Side by Side: clicking into the other page makes it the active tab.
+  view.webContents.on('focus', () => {
+    if (inSplit(tab.id) && activeId !== tab.id) { activeId = tab.id; tab.lastActive = Date.now(); layout(); push(); }
+  });
   wire(tab);
   applyDarkSites(view.webContents);
   if (exts && !tab.private) exts.addTab(view.webContents);
@@ -908,7 +1061,7 @@ function restoreHistory(tab, entries, index, url) {
 // A tab left alone for 30 minutes gives its memory back. It wakes, with its
 // back/forward list and form contents, when it is opened again.
 function sleepTab(tab) {
-  if (tab.sleep || tab.id === activeId || !isLive(tab)) return false;
+  if (tab.sleep || tab.id === activeId || inSplit(tab.id) || !isLive(tab)) return false;
   const wc = tab.view.webContents;
   const url = wc.getURL();
   if (!isWeb(url) || wc.isLoading() || wc.isCurrentlyAudible() || wc.isDevToolsOpened()
@@ -1388,21 +1541,29 @@ function activateTab(id) {
   const prev = activeTab();
   if (prev && prev !== tab) {
     prev.lastActive = Date.now();
-    try { if (prev.view) win.contentView.removeChildView(prev.view); } catch (_) { /* not attached */ }
+    // Moving between the two sides of Side by Side keeps both on screen.
+    const keep = new Set([tab.id, splitPartner(tab.id)]);
+    for (const t of [prev, tabs.find((x) => x.id === splitPartner(prev.id))]) {
+      if (t && t.view && !keep.has(t.id)) { try { win.contentView.removeChildView(t.view); } catch (_) { /* not attached */ } }
+    }
   }
   tab.lastActive = Date.now();
+  if (prev && prev.private && !tab.private) privateUnlocked = false;
   if (tab.sleep) wakeTab(tab);
   activeId = id;
   if (exts && !tab.private) exts.selectTab(tab.view.webContents);
-  win.contentView.addChildView(tab.view);
+  if (!privateLocked(tab)) win.contentView.addChildView(tab.view);
   layout();
-  tab.view.webContents.focus();
+  if (privateLocked(tab) && privateLockView) privateLockView.webContents.focus();
+  else tab.view.webContents.focus();
   push();
 }
 
 function closeTab(id) {
   const index = tabs.findIndex((t) => t.id === id);
   if (index < 0) return;
+  const partnerId = splitPartner(id);
+  if (partnerId != null) { split = null; splitArea = null; endSplitDrag(); }
   const [tab] = tabs.splice(index, 1);
   clearSitePrompts(tab);
   const entry = sessionEntry(tab);
@@ -1420,8 +1581,9 @@ function closeTab(id) {
     return;
   }
   if (activeId === id) {
-    activateTab(tabs[Math.min(index, tabs.length - 1)].id);
+    activateTab(partnerId != null && tabs.some((t) => t.id === partnerId) ? partnerId : tabs[Math.min(index, tabs.length - 1)].id);
   } else {
+    layout();
     push();
   }
 }
@@ -1449,6 +1611,161 @@ function openPage(name) {
     return;
   }
   createTab(url);
+}
+
+// ---- Install a site as an app: its own window and its own icon on the
+// desktop, in the Start menu and on the taskbar (see siteapps.js).
+const appWindows = new Set();
+
+function showMainWindow() {
+  if (!win) { createWindow(); if (!restoreSession()) createTab(); }
+  if (!win.isVisible()) {
+    if (windowStore && windowStore.data && windowStore.data.maximized) win.maximize();
+    win.show();
+  }
+  if (win.isMinimized()) win.restore();
+  win.focus();
+}
+
+function openInYard(url) {
+  if (!isWeb(url)) return;
+  showMainWindow();
+  createTab(url);
+}
+
+// The site's icon, saved as PNG and ICO for the shortcut and the taskbar.
+function appIconFiles(host) {
+  const have = favStore && (favStore.data[host] || favStore.data[host.replace(/^www\./, '')]);
+  if (!have || !have.d) return null;
+  const img = nativeImage.createFromDataURL(have.d);
+  if (img.isEmpty()) return null;
+  const png = img.resize({ width: 64, height: 64, quality: 'best' }).toPNG();
+  const dir = path.join(app.getPath('userData'), 'apps');
+  fs.mkdirSync(dir, { recursive: true });
+  const base = path.join(dir, siteapps.appId(host));
+  fs.writeFileSync(`${base}.png`, png);
+  fs.writeFileSync(`${base}.ico`, siteapps.icoFromPng(png));
+  return { png: `${base}.png`, ico: `${base}.ico`, image: img };
+}
+
+function openAppWindow(url) {
+  if (!isWeb(url)) return;
+  let host = '';
+  try { host = new URL(url).hostname; } catch (_) { return; }
+  const icons = (() => { try { return appIconFiles(host); } catch (_) { return null; } })();
+  const w = new BrowserWindow({
+    width: 1100, height: 780, minWidth: 420, minHeight: 360,
+    title: host, backgroundColor: '#ffffff', autoHideMenuBar: true,
+    icon: icons ? icons.image : path.join(__dirname, '..', 'build', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
+  });
+  w.setMenuBarVisibility(false);
+  if (process.platform === 'win32') {
+    try {
+      w.setAppDetails({ appId: siteapps.appId(host), ...(icons ? { appIconPath: icons.ico, appIconIndex: 0 } : {}) });
+    } catch (_) { /* older Windows */ }
+  }
+  const wc = w.webContents;
+  applyDarkSites(wc);
+  // Links to other sites open in Yard, not in the app window.
+  wc.setWindowOpenHandler(({ url: u }) => {
+    if (isWeb(u) && siteapps.sameSite(u, url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true } };
+    openInYard(u);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (e, u) => { if (isWeb(u) && !siteapps.sameSite(u, url)) { e.preventDefault(); openInYard(u); } });
+  w.loadURL(url).catch(() => {});
+  appWindows.add(w);
+  w.on('closed', () => {
+    appWindows.delete(w);
+    // Started only for this app and Yard itself was never opened: close Yard too.
+    if (!appWindows.size && win && !win.isVisible()) app.quit();
+  });
+}
+
+async function installSiteApp() {
+  const t = activeTab();
+  if (!t || !isLive(t) || !win) return;
+  const url = t.view.webContents.getURL();
+  if (!/^https:\/\//i.test(url)) {
+    dialog.showMessageBox(win, { type: 'info', buttons: ['OK'], message: 'Only secure sites (https) can be installed as an app.' }).catch(() => {});
+    return;
+  }
+  const host = new URL(url).hostname;
+  const name = siteapps.appName(tabTitle(t), host);
+  const where = process.platform === 'win32' ? 'your desktop and Start menu' : (process.platform === 'linux' ? 'your apps menu' : '');
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question', buttons: ['Install', 'Cancel'], defaultId: 0, cancelId: 1,
+    message: `Install ${name} as an app?`,
+    detail: where
+      ? `${name} gets its own icon on ${where}, and opens in its own window with its own taskbar button. You stay signed in, just like in Yard.`
+      : `${name} opens in its own window. On a Mac, Yard can't add an icon for it yet.`,
+  });
+  if (response !== 0) return;
+  queueIcon(hostKey(url), t.favicon, true);
+  let icons = null;
+  try { icons = appIconFiles(host); } catch (_) { icons = null; }
+  const file = siteapps.fileName(name);
+  const id = siteapps.appId(host);
+  try {
+    if (process.platform === 'win32') {
+      const args = `${process.defaultApp ? `"${path.resolve(process.argv[1] || '.')}" ` : ''}${siteapps.ARG}${url}`;
+      const link = { target: process.execPath, args, description: `${name} (Yard app)`, appUserModelId: id, ...(icons ? { icon: icons.ico, iconIndex: 0 } : {}) };
+      const start = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+      for (const dir of [app.getPath('desktop'), start]) shell.writeShortcutLink(path.join(dir, `${file}.lnk`), 'create', link);
+    } else if (process.platform === 'linux') {
+      const dir = path.join(os.homedir(), '.local', 'share', 'applications');
+      fs.mkdirSync(dir, { recursive: true });
+      const exec = process.env.APPIMAGE || process.execPath;
+      fs.writeFileSync(path.join(dir, `${id}.desktop`), siteapps.desktopEntry({ name, exec, url, icon: icons ? icons.png : 'web-browser', id }));
+    }
+  } catch (err) {
+    dialog.showMessageBox(win, { type: 'warning', buttons: ['OK'], message: `Couldn't add the icon for ${name}.`, detail: String(err && err.message || err) }).catch(() => {});
+  }
+  openAppWindow(url);
+}
+
+// "Reset this site": when one site misbehaves, sign out of it and clear what
+// it saved on this computer, without touching any other site.
+// "mail.google.com" -> "google.com", "online.republictt.com" -> "republictt.com", "x.co.tt" -> "x.co.tt"
+function siteOf(host) {
+  const parts = String(host || '').toLowerCase().split('.').filter(Boolean);
+  if (parts.length <= 2) return parts.join('.');
+  const second = parts[parts.length - 2];
+  const short = parts[parts.length - 1].length === 2 && /^(co|com|org|net|gov|edu|ac|biz|info)$/.test(second);
+  return parts.slice(short ? -3 : -2).join('.');
+}
+
+async function resetSite() {
+  const t = activeTab();
+  if (!t || !isLive(t) || !win) return;
+  const wc = t.view.webContents;
+  const url = wc.getURL();
+  if (!isWeb(url)) return;
+  let u;
+  try { u = new URL(url); } catch (_) { return; }
+  const site = siteOf(u.hostname);
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question', buttons: ['Reset', 'Cancel'], defaultId: 1, cancelId: 1,
+    message: `Reset ${site}?`,
+    detail: `This signs you out of ${site} and clears what it saved on this computer: cookies, site storage, the permissions you gave it and its page size. Other sites, your history, bookmarks and saved passwords stay as they are.`,
+  });
+  if (response !== 0 || wc.isDestroyed()) return;
+  const ses = wc.session;
+  const origins = new Set([u.origin]);
+  for (const c of await ses.cookies.get({})) {
+    const d = String(c.domain || '').replace(/^\./, '').toLowerCase();
+    if (d === site || d.endsWith(`.${site}`)) {
+      origins.add(`https://${d}`);
+      try { await ses.cookies.remove(`${c.secure ? 'https' : 'http'}://${d}${c.path || '/'}`, c.name); } catch (_) { /* already gone */ }
+    }
+  }
+  for (const origin of origins) {
+    try { await ses.clearStorageData({ origin, storages: ['localstorage', 'indexdb', 'cachestorage', 'serviceworkers', 'websql', 'filesystem'] }); } catch (_) { /* nothing kept */ }
+  }
+  for (const origin of origins) { try { sitePerms.reset(origin); } catch (_) { /* none */ } }
+  if (zoomStore && zoomStore.data[u.hostname]) { delete zoomStore.data[u.hostname]; zoomStore.save(); }
+  wc.reload();
 }
 
 // Copy the page's link (the real address, even while the address bar shows something else).
@@ -2134,6 +2451,9 @@ function runAction(action) {
     case 'close-this': if (t) closeTab(t.id); break;
     case 'page': if (actions.PAGES.some((p) => p.id === arg)) openPage(arg); break;
     case 'theme': if (arg === 'dark' || arg === 'light') setSetting('theme', arg); break;
+    case 'reset-site': resetSite(); break;
+    case 'install-app': installSiteApp(); break;
+    case 'split': if (arg === 'end') endSideBySide(); else openSideBySide(arg === 'new' ? null : Number(arg)); break;
     case 'assistant': if (arg === 'summarise') openAssistant({ preset: 'summary' }); else if (arg === 'compare') openAssistant({ preset: 'compare' }); break;
     case 'translate': translatePage(); break;
     case 'bookmark': toggleBookmark(); break;
@@ -3213,6 +3533,7 @@ const trusted = (e) =>
 const WORK_LOCKED = new Set([
   'settings:set', 'passwords:list', 'passwords:reveal', 'passwords:copy', 'passwords:remove', 'passwords:never-remove',
   'import:sources', 'import:browser', 'import:passwords-file', 'import:trash-file', 'data:export', 'data:clear',
+  'privatelock:set', 'privatelock:off',
   'ai:set', 'ai:key', 'ai:key-remove', 'addresses:get', 'addresses:save', 'addresses:remove', 'tab:private', 'history:get',
   'history:remove', 'history:clear', 'ext:remove', 'ext:store',
   'shortcuts:get', 'shortcuts:save', 'shortcuts:delete', 'shortcuts:help', 'shortcuts:try',
@@ -3293,6 +3614,50 @@ function setupIpc() {
     broadcastSettings();
     push();
     return { ok: true };
+  });
+  handle('privatelock:get', () => ({ on: privateLockOn() }));
+  handle('privatelock:set', (pin) => {
+    if (privateLockOn()) return { ok: false, error: 'The lock is already on.' };
+    if (!work.validPin(String(pin || ''))) return { ok: false, error: 'Choose a PIN of 4 to 8 digits.' };
+    const { salt, hash } = work.hashPin(String(pin));
+    privateLockStore.data = { salt, hash };
+    privateLockStore.save();
+    privateUnlocked = false;
+    layout(); push();
+    return { ok: true };
+  });
+  const checkPrivatePin = (pin) => {
+    if (Date.now() < privateTries.until) return { ok: false, error: `Too many tries. Wait ${Math.ceil((privateTries.until - Date.now()) / 1000)} seconds.` };
+    if (!work.checkPin(String(pin || ''), privateLockStore.data.salt, privateLockStore.data.hash)) {
+      privateTries.n += 1;
+      if (privateTries.n >= 5) { privateTries.until = Date.now() + 60 * 1000; privateTries.n = 0; }
+      return { ok: false, error: 'That PIN is not right.' };
+    }
+    privateTries.n = 0;
+    return { ok: true };
+  };
+  handle('privatelock:off', (pin) => {
+    if (!privateLockOn()) return { ok: true };
+    const r = checkPrivatePin(pin);
+    if (!r.ok) return r;
+    privateLockStore.data = { salt: '', hash: '' };
+    privateLockStore.save();
+    layout(); push();
+    return { ok: true };
+  });
+  handle('privatelock:unlock', (pin) => {
+    const r = checkPrivatePin(pin);
+    if (!r.ok) return r;
+    privateUnlocked = true;
+    hidePrivateLock();
+    const t = activeTab();
+    if (t && t.view) { win.contentView.addChildView(t.view); t.view.webContents.focus(); }
+    layout(); push();
+    return { ok: true };
+  });
+  handle('privatelock:leave', () => {
+    const normal = [...tabs].reverse().find((t) => !t.private);
+    if (normal) activateTab(normal.id); else createTab();
   });
   handle('find:open', () => openFind());
   handle('find:close', () => closeFind());
@@ -3522,6 +3887,25 @@ function setupIpc() {
 
   handle('bookmark:toggle', () => toggleBookmark());
   handle('page:copyLink', () => copyLink());
+  handle('split:dragStart', () => startSplitDrag());
+  // The layer may be zoomed like Yard's own pages: turn its CSS pixels into window pixels.
+  handle('split:drag', (x) => moveSplit(Number(x) * (splitShield && !splitShield.webContents.isDestroyed() ? splitShield.webContents.getZoomFactor() : 1)));
+  handle('split:dragEnd', () => endSplitDrag());
+  handle('split:equal', () => { if (split) { split.ratio = 0.5; layout(); } });
+  handle('tab:menu', (id, x, y) => {
+    const tab = tabs.find((t) => t.id === id);
+    if (!tab || !win) return;
+    const items = [];
+    if (inSplit(id)) {
+      items.push({ label: 'Swap sides', click: () => swapSides() }, { label: 'End Side by Side', click: () => endSideBySide() });
+    } else if (id !== activeId && activeTab() && tab.private === activeTab().private) {
+      items.push({ label: 'Open Side by Side with this tab', click: () => openSideBySide(id) });
+    } else if (id === activeId) {
+      items.push({ label: 'Side by Side', submenu: sideBySideMenu() });
+    }
+    items.push({ type: 'separator' }, { label: 'Close tab', click: () => closeTab(id) });
+    Menu.buildFromTemplate(items).popup({ window: win, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0) });
+  });
   handle('favicons:get', () => {
     const out = {};
     if (!favStore) return out;
@@ -3627,6 +4011,9 @@ function mainMenuItems() {
     { label: 'New private tab', accelerator: 'CmdOrCtrl+Shift+N', click: () => createTab(NEWTAB_URL, true, { private: true }) },
     { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', enabled: closedTabs.length > 0, click: () => reopenClosedTab() },
     { type: 'separator' },
+    { label: 'Side by Side', submenu: sideBySideMenu() },
+    { label: 'Reset this site…', click: () => resetSite() },
+    { label: 'Install this site as an app…', click: () => installSiteApp() },
     { label: 'Copy link', click: () => { if (copyLink() && win) win.webContents.send('link:copied'); } },
     { label: 'Find on page…', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
     { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
@@ -3852,7 +4239,7 @@ function rememberWindow() {
   }, 400);
 }
 
-function createWindow() {
+function createWindow(opts = {}) {
   const dark = nativeTheme.shouldUseDarkColors;
   const place = savedBounds();
   const firstTime = !windowStore || !windowStore.data || windowStore.data.maximized === undefined;
@@ -3883,8 +4270,11 @@ function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
-  if (firstTime || windowStore.data.maximized) win.maximize();
-  win.show();
+  // Started from an app's icon: Yard's own window waits, hidden, until it is wanted.
+  if (!opts.hidden) {
+    if (firstTime || windowStore.data.maximized) win.maximize();
+    win.show();
+  }
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   // Clicking Yard's toolbar closes the address popup.
   win.webContents.on('focus', () => hideFill(true));
@@ -3936,9 +4326,9 @@ app.on('web-contents-created', (_e, contents) => {
 });
 
 app.on('second-instance', (_e, argv) => {
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.focus();
+  const appUrl = siteapps.appUrlFromArgs(argv);
+  if (appUrl) { openAppWindow(appUrl); return; }
+  showMainWindow();
   const url = argv.find(isWeb);
   if (url) createTab(url);
 });
@@ -3982,6 +4372,7 @@ app.whenReady().then(async () => {
   addressStore = new Store(path.join(dir, 'addresses.json'), []);
   favStore = new Store(path.join(dir, 'favicons.json'), {});
   workStore = new Store(path.join(dir, 'workmode.json'), { on: false, salt: '', hash: '', sites: [] });
+  privateLockStore = new Store(path.join(dir, 'privatelock.json'), { salt: '', hash: '' });
   shortcutStore = new Store(path.join(dir, 'shortcuts.json'), []);
   if (!Array.isArray(shortcutStore.data)) shortcutStore.data = [];
   windowStore = new Store(path.join(dir, 'window.json'), {});
@@ -4020,8 +4411,10 @@ app.whenReady().then(async () => {
   setupIpc();
   setupPasswordIpc();
   setupAddressIpc();
-  createWindow();
+  const startApp = siteapps.appUrlFromArgs(process.argv);
+  createWindow({ hidden: !!startApp });
   buildMenu();
+  if (startApp) openAppWindow(startApp);
   const startUrl = process.argv.find(isWeb);
   if (!restoreSession()) createTab(startUrl || NEWTAB_URL);
   else if (startUrl) createTab(startUrl);
@@ -4042,7 +4435,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, workStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, workStore, privateLockStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());

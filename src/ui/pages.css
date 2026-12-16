@@ -215,3 +215,11 @@ body.locked main > .empty, body.locked main > ul, body.locked main > .list { dis
 .feat-list .how { color: var(--accent); }
 .chip { display: inline-block; margin-left: 8px; padding: 0 7px; border: 1px solid var(--line-strong); border-radius: 999px; color: var(--muted); font-size: 11px; vertical-align: 1px; }
 .chip.new { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+/* Private tabs lock screen */
+.private-lock .lock-form { display: flex; gap: 10px; justify-content: center; margin: 22px 0 6px; }
+.private-lock .lock-form input { width: 160px; padding: 11px 14px; border-radius: 10px; border: 1px solid var(--line-strong, rgba(255,255,255,.14)); background: rgba(255,255,255,.04); color: inherit; font: 500 18px var(--font-body, inherit); letter-spacing: .3em; text-align: center; }
+.private-lock .lock-form input:focus { outline: none; border-color: var(--gold, #DCC18D); }
+.private-lock #msg { min-height: 1.2em; color: #E8968E; }
+.private-lock .warn-page { margin: 0 auto; text-align: center; }
+.private-lock .actions-row { justify-content: center; }

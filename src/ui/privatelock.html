@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:">
+  <title>Private tabs are locked</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body class="private-lock">
+  <main class="warn-page">
+    <svg viewBox="0 0 24 24" class="shield" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+    <h1>Private tabs are locked</h1>
+    <p class="sub">Enter your PIN to see them. They lock again when you go back to a normal tab.</p>
+    <form id="unlock" class="lock-form">
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN" aria-label="PIN" autofocus>
+      <button class="btn primary" type="submit">Unlock</button>
+    </form>
+    <p class="fine" id="msg" role="alert"></p>
+    <div class="actions-row"><button class="btn" id="leave" type="button">Back to normal tabs</button></div>
+  </main>
+  <script src="theme.js"></script>
+  <script src="privatelock.js"></script>
+</body>
+</html>

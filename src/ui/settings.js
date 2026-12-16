@@ -107,6 +107,31 @@ $('work-off').addEventListener('submit', async (e) => {
   if (r && r.ok) loadWork();
 });
 loadWork();
+
+// ---- Lock private tabs with a PIN
+async function loadPrivateLock() {
+  const p = await window.yard.getPrivateLock();
+  $('plock-on').hidden = !!(p && p.on);
+  $('plock-off').hidden = !(p && p.on);
+  $('plock-hint').textContent = p && p.on
+    ? 'On. Private tabs open only after your PIN, and lock again when you go back to a normal tab.'
+    : 'Private tabs stay hidden behind a lock until you enter your PIN, and lock again when you go back to a normal tab. Good for a shared computer.';
+}
+$('plock-on').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($('plock-pin').value !== $('plock-pin2').value) { $('plock-msg').textContent = 'The two PINs don’t match.'; return; }
+  const r = await window.yard.setPrivateLock($('plock-pin').value);
+  $('plock-msg').textContent = r && r.ok ? 'Private tabs are now locked.' : ((r && r.error) || 'Couldn’t turn on the lock.');
+  if (r && r.ok) { $('plock-pin').value = ''; $('plock-pin2').value = ''; loadPrivateLock(); }
+});
+$('plock-off').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await window.yard.removePrivateLock($('plock-off-pin').value);
+  $('plock-off-pin').value = '';
+  $('plock-msg').textContent = r && r.ok ? 'The lock is off.' : ((r && r.error) || 'Couldn’t turn off the lock.');
+  if (r && r.ok) loadPrivateLock();
+});
+loadPrivateLock();
 window.yard.onSettings(render);
 
 const KIND_NAMES = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications' };
