@@ -69,7 +69,7 @@ class Panels(private val act: MainActivity) {
         } else act.icon(icon ?: R.drawable.ic_globe, pal, pal.muted, 22).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = act.dp(14) }
         val texts = act.column(act.label(title, pal, 15f)).apply { layoutParams = lp(0, WRAP, 1f) }
         if (!sub.isNullOrBlank()) texts.addView(act.label(sub, pal, 12f, pal.muted))
-        val r = act.row(lead, texts)
+        val r = act.row(if (lead is TextView && letterOf != null) SiteIcons.badge(act, letterOf, lead, act.dp(22), allowNet = !pal.private) else lead, texts)
         if (onRemove != null) r.addView(act.iconButton(R.drawable.ic_close, pal, "Remove", pal.muted) { onRemove() })
         r.setPadding(act.dp(12), act.dp(10), act.dp(4), act.dp(10))
         r.background = ripple(act, pal)
@@ -196,10 +196,14 @@ class Panels(private val act: MainActivity) {
                 setImageResource(if (t.private) R.drawable.ic_private else R.drawable.ic_y)
                 imageTintList = android.content.res.ColorStateList.valueOf(pal.accent)
             }, flp(act.dp(40), act.dp(40), Gravity.CENTER))
-            else thumb.addView(TextView(act).apply {
-                text = letter; textSize = 34f; setTextColor(pal.accent); gravity = Gravity.CENTER
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
-            }, flp(MATCH, MATCH))
+            else {
+                val tv = TextView(act).apply {
+                    text = letter; textSize = 34f; setTextColor(pal.accent); gravity = Gravity.CENTER
+                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                    layoutParams = flp(MATCH, MATCH)
+                }
+                thumb.addView(SiteIcons.badge(act, t.url, tv, act.dp(48), allowNet = !t.private))
+            }
         }
         val closeIt = {
             act.closeTab(t)

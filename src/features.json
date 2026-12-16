@@ -1,8 +1,12 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.24.0",
+  "version": "0.24.1",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.24.1", "date": "2026-12-16", "items": [
+      "On Android, Quick access, tabs, history and bookmarks show each site's own icon instead of a letter.",
+      "On Android, pop-ups (the long-press menu, site permission questions, site info and website alerts) now use Yard's colours instead of Android's plain grey."
+    ] },
     { "version": "0.24.0", "date": "2026-12-16", "items": [
       "Yard Shortcuts on Android: Menu › Shortcuts, or type a shortcut's name in the address bar (/ shows them all).",
       "Ask Yard with, on the computer: choose Auto, Claude, ChatGPT, Perplexity, or answers inside Yard with your own AI key. Settings › Search.",

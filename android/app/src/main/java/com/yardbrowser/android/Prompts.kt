@@ -25,9 +25,7 @@ import java.util.Locale
 class Prompts(private val act: MainActivity) : PromptDelegate {
     private val pal get() = act.pal
 
-    private fun builder(): AlertDialog.Builder = AlertDialog.Builder(
-        act, if (pal.dark || pal.private) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
-    )
+    private fun builder(): AlertDialog.Builder = YardDialogBuilder(act, pal)
 
     /** Shows a dialog for a prompt; the page can also close it itself. */
     private fun show(prompt: PromptDelegate.BasePrompt, result: GeckoResult<PromptResponse>, b: AlertDialog.Builder, onCancel: () -> Unit) {

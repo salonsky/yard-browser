@@ -1068,9 +1068,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             .show()
     }
 
-    fun dialog(): AlertDialog.Builder = AlertDialog.Builder(
-        this, if (pal.dark || pal.private) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
-    )
+    fun dialog(): AlertDialog.Builder = YardDialogBuilder(this, pal)
 
     // ---- files
 
@@ -1338,7 +1336,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 else "Connection is not secure. Don't enter passwords or card numbers on this page."
             )
             .setPositiveButton(android.R.string.ok, null)
-            .setNeutralButton("Copy address") { _, _ -> copy(t.url) }
+            .setNeutralButton("Copy link") { _, _ -> copy(t.url); notify("Link copied") }
             .show()
     }
 

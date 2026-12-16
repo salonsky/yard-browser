@@ -221,7 +221,8 @@ class StartPage(private val act: MainActivity, private val private: Boolean) : S
             layoutParams = LinearLayout.LayoutParams(act.dp(50), act.dp(50)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         }
         val short = name.split(" - ", " | ", " – ").first().trim().take(16)
-        val t = act.column(box, act.label(short, pal, 11f, pal.muted).apply {
+        val mark = SiteIcons.badge(act, url, box, act.dp(28), allowNet = !pal.private)
+        val t = act.column(mark, act.label(short, pal, 11f, pal.muted).apply {
             gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = act.dp(6) }
         })
         t.setPadding(0, act.dp(6), 0, act.dp(8))
