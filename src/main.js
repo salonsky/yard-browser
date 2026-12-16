@@ -1447,6 +1447,16 @@ function openPage(name) {
   createTab(url);
 }
 
+// Copy the page's link (the real address, even while the address bar shows something else).
+function copyLink() {
+  const tab = activeTab();
+  if (!tab) return false;
+  const url = tab.view.webContents.getURL();
+  if (!isWeb(url)) return false;
+  clipboard.writeText(url);
+  return true;
+}
+
 function toggleBookmark() {
   const tab = activeTab();
   if (!tab) return;
@@ -3497,6 +3507,7 @@ function setupIpc() {
   });
 
   handle('bookmark:toggle', () => toggleBookmark());
+  handle('page:copyLink', () => copyLink());
   handle('favicons:get', () => {
     const out = {};
     if (!favStore) return out;
@@ -3602,6 +3613,7 @@ function mainMenuItems() {
     { label: 'New private tab', accelerator: 'CmdOrCtrl+Shift+N', click: () => createTab(NEWTAB_URL, true, { private: true }) },
     { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', enabled: closedTabs.length > 0, click: () => reopenClosedTab() },
     { type: 'separator' },
+    { label: 'Copy link', click: () => { if (copyLink() && win) win.webContents.send('link:copied'); } },
     { label: 'Find on page…', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
     { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
     { label: 'Translate page to English', click: () => translatePage() },

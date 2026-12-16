@@ -1,8 +1,11 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.23.2",
+  "version": "0.23.3",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.23.3", "date": "2026-12-16", "items": [
+      "Copy link: one click copies the page's address. Use the link button next to the star, or Menu › Copy link (on Android too)."
+    ] },
     { "version": "0.23.2", "date": "2026-12-16", "items": [
       "The Windows installer is back. 0.23.1 shipped for Mac and Linux only."
     ] },
@@ -72,6 +75,7 @@
         { "name": "Swipe tabs", "what": "Swipe the bottom bar to move between tabs, and swipe a tab sideways on the tabs screen to close it.", "how": "On the bottom bar, or on the tabs screen.", "on": ["android"], "since": "0.22.1" },
         { "name": "Sleeping tabs", "what": "Tabs you haven't used for 30 minutes give their memory back so Yard stays fast.", "how": "On by default.", "on": ["computer"] },
         { "name": "Bookmarks, history and downloads", "what": "Save pages, find where you've been and open what you downloaded.", "how": "In the menu. On the computer, Ctrl+D bookmarks a page.", "on": ["computer", "android"] },
+        { "name": "Copy link", "what": "Copy the address of the page you're on in one tap, ready to paste into WhatsApp, an email or a post.", "how": "The link button next to the star on the computer, or Menu › Copy link. On Android, Menu › Copy link.", "on": ["computer", "android"], "since": "0.23.3" },
         { "name": "Find on page", "what": "Find words on the page you're reading.", "how": "Menu › Find, or Ctrl+F.", "on": ["computer", "android"] },
         { "name": "Desktop site and Add to Home screen", "what": "See a site's full computer version, or put a site on your phone's home screen.", "how": "Menu on a page.", "on": ["android"] },
         { "name": "Extensions", "what": "Add extensions from the Chrome Web Store. Yard warns you about ones that only work in Google Chrome.", "how": "The Extensions button in the sidebar.", "on": ["computer"] },

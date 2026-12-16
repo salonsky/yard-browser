@@ -33,6 +33,8 @@ if (location.protocol === 'file:') {
     openMenu: (x, y) => call('menu:open', x, y),
 
     toggleBookmark: () => call('bookmark:toggle'),
+    copyLink: () => call('page:copyLink'),
+    onLinkCopied: (fn) => ipcRenderer.on('link:copied', () => fn()),
     folderMenu: (spec, x, y) => call('bookmarks:menu', spec, x, y),
     bookmarkMenu: (index, x, y) => call('bookmark:context', index, x, y),
     clearBrowsingData: () => call('data:clear'),

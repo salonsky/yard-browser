@@ -378,7 +378,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
             heading("This page")
             row(R.drawable.ic_find, "Find in page", null, null) { done(); act.openFind() }
             row(R.drawable.ic_share, "Share", prettyUrl(t.url), null) { done(); act.share(t.title, t.url) }
-            row(R.drawable.ic_copy, "Copy address", null, null) { act.copy(t.url); done(); act.notify("Address copied") }
+            row(R.drawable.ic_copy, "Copy link", null, null) { act.copy(t.url); done(); act.notify("Link copied") }
             val marked = app.bookmarks.has(t.url)
             row(R.drawable.ic_star, if (marked) "Remove bookmark" else "Bookmark this page", null, null) {
                 done(); act.notify(if (app.bookmarks.toggle(t.url, t.title)) "Bookmarked" else "Bookmark removed")

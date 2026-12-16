@@ -1256,6 +1256,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             sheet.quick(R.drawable.ic_forward, "Forward", t.canForward) { t.session.goForward() }
             sheet.quick(R.drawable.ic_reload, "Reload") { t.session.reload() }
             sheet.quick(R.drawable.ic_find, "Find") { openFind() }
+            sheet.quick(R.drawable.ic_copy, "Copy link") { copy(t.url); notify("Link copied") }
             sheet.quick(R.drawable.ic_share, "Share") { share(t.title, t.url) }
         }
         sheet.item(R.drawable.ic_plus, "New tab") { newTab(false, true) }

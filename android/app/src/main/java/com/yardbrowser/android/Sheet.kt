@@ -55,7 +55,7 @@ class Sheet(private val act: MainActivity, title: String = "Your browser") {
         body.addView(h, lp(MATCH, WRAP).apply { topMargin = act.dp(10) })
     }
 
-    /** Small round buttons for the page (Forward, Reload, Find, Share). */
+    /** Small round buttons for the page (Forward, Reload, Find, Copy link, Share). */
     fun quick(icon: Int, text: String, enabled: Boolean = true, onClick: () -> Unit) {
         val b = act.iconButton(icon, pal, text, if (enabled) pal.text else pal.faint) { dialog.dismiss(); onClick() }
         b.isEnabled = enabled

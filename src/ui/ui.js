@@ -216,6 +216,7 @@ function render() {
   const star = $('star');
   star.classList.toggle('on', !!state.bookmarked);
   star.disabled = !state.url;
+  $('copy-link').disabled = !state.url;
   $('zoom').hidden = !state.url;
   $('zoom-pct').textContent = `${state.zoom || 100}%`;
   $('zoom').classList.toggle('changed', (state.zoom || 100) !== 100);
@@ -317,6 +318,18 @@ $('zoom-in').addEventListener('click', () => window.yard.zoom(1));
 $('zoom-out').addEventListener('click', () => window.yard.zoom(-1));
 $('zoom-pct').addEventListener('click', () => window.yard.zoom(0));
 $('star').addEventListener('click', () => window.yard.toggleBookmark());
+
+// Copy link: one click copies the page's address; the button shows a tick for a moment.
+let copiedTimer = null;
+function showCopied() {
+  const b = $('copy-link');
+  b.classList.add('copied');
+  b.title = 'Link copied';
+  clearTimeout(copiedTimer);
+  copiedTimer = setTimeout(() => { b.classList.remove('copied'); b.title = 'Copy link'; }, 1600);
+}
+$('copy-link').addEventListener('click', async () => { if (await window.yard.copyLink()) showCopied(); });
+window.yard.onLinkCopied(showCopied);
 $('menu').addEventListener('click', () => {
   const r = $('menu').getBoundingClientRect();
   window.yard.openMenu(r.right - 4, r.bottom + 4);

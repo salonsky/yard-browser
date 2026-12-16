@@ -654,3 +654,10 @@ body::before { content: ''; position: fixed; left: 0; right: 0; top: 0; height: 
 #sidebar .theme .moon { fill: currentColor; stroke: none; }
 body.compact #sidebar button[data-page] { width: 36px; }
 body.compact #sidebar button[data-page].active::before { left: -5px; }
+
+/* Copy link button */
+#copy-link svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#copy-link .tick { display: none; }
+#copy-link.copied { color: var(--accent); }
+#copy-link.copied .chain { display: none; }
+#copy-link.copied .tick { display: block; }
