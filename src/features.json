@@ -1,8 +1,11 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.23.1",
-  "updated": "2026-12-15",
+  "version": "0.23.2",
+  "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.23.2", "date": "2026-12-16", "items": [
+      "The Windows installer is back. 0.23.1 shipped for Mac and Linux only."
+    ] },
     { "version": "0.23.1", "date": "2026-12-15", "items": [
       "A \"What Yard can do\" page lists everything in Yard and what changed in each version. Find it in the menu, or at yardbrowser.com/features."
     ] },

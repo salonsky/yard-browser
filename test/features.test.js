@@ -32,6 +32,8 @@ test('every feature is complete', () => {
 });
 
 test('yardbrowser.com/features was made from the latest list', () => {
+  // Windows checkouts can turn line endings into CRLF; compare the words, not the line endings.
+  const lf = (t) => t.replace(/\r\n/g, '\n');
   const file = fs.readFileSync(path.join(__dirname, '..', 'site', 'features.html'), 'utf8');
-  assert.strictEqual(file, build(), 'Run: node tools/make-features.js');
+  assert.strictEqual(lf(file), lf(build()), 'Run: node tools/make-features.js');
 });
