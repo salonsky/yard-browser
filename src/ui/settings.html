@@ -72,6 +72,16 @@
         <select id="searchEngine"></select>
       </div>
       <div class="row">
+        <div><div class="label">Ask Yard with</div><div class="hint">Where a question goes when you pick Ask Yard. Auto picks Claude, ChatGPT or Perplexity for each question and opens it with your question filled in, using your own account there.</div></div>
+        <select id="askWith">
+          <option value="auto">Auto (Yard picks)</option>
+          <option value="claude">Claude</option>
+          <option value="chatgpt">ChatGPT</option>
+          <option value="perplexity">Perplexity</option>
+          <option value="key">Answer inside Yard (your AI key)</option>
+        </select>
+      </div>
+      <div class="row">
         <div><div class="label">Search suggestions while typing</div><div class="hint">Suggestions from your search engine. What you type is sent to it as you type. Your history and bookmarks are always suggested from your own computer.</div></div>
         <label class="switch"><input type="checkbox" id="searchSuggestions"><span></span></label>
       </div>

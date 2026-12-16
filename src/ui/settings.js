@@ -35,6 +35,8 @@ function render(payload) {
     : `Yard doesn't have news sites for ${c.name} yet.`;
   $('theme').value = values.theme;
   $('searchEngine').value = values.searchEngine;
+  $('askWith').value = values.askWith;
+  $('askWith').querySelector('[value="key"]').textContent = payload.hasAiKey ? 'Answer inside Yard (your AI key)' : 'Answer inside Yard (add your key under AI assistant)';
   $('aiAnswers').value = values.aiAnswers;
   $('bank').value = values.bank;
   $('localBoost').value = values.localBoost;
@@ -58,7 +60,7 @@ function render(payload) {
   $('about').textContent = `Yard Browser ${version}`;
 }
 
-for (const id of ['theme', 'searchEngine', 'city', 'aiAnswers', 'bank', 'localBoost', 'country']) {
+for (const id of ['theme', 'searchEngine', 'askWith', 'city', 'aiAnswers', 'bank', 'localBoost', 'country']) {
   $(id).addEventListener('change', (e) => window.yard.setSetting(id, e.target.value));
 }
 $('secureDns').addEventListener('change', (e) => window.yard.setSetting('secureDns', e.target.value));

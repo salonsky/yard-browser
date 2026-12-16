@@ -140,7 +140,7 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
     private fun done() { act.hideKeyboardFrom(input); act.closePanel() }
     private fun openUrl(url: String) { done(); act.open(url) }
     private fun web(q: String) { openUrl(YardData.searchUrl(q, app.prefs.engine, country())) }
-    private fun ask(q: String) { openUrl(YardData.searchUrl(q, app.prefs.askEngine, country(), false)) }
+    private fun ask(q: String) { done(); act.open(YardData.searchUrl(q, app.prefs.askEngine, country(), false), q.trim()) }
 
     /** Enter / Go does what the first row says. */
     private fun go() {
@@ -255,6 +255,20 @@ class YardSearch(private val act: MainActivity, prefill: String, private var fil
         }
 
         // All: the most likely thing first.
+        // Yard Shortcuts: "reply to a customer thanks for coming", or "/" to list them.
+        val scs = ShortcutLib.match(q, app.shortcuts.all)
+        if (scs.isNotEmpty()) {
+            heading("Yard Shortcuts")
+            scs.take(if (q.startsWith("/")) 20 else 4).forEach { (sc, text) ->
+                val site = if (sc.ai == "auto") "Auto" else YardData.engine(sc.ai).name
+                if (text != null && text.isNotBlank()) row(R.drawable.ic_send, sc.name, "Use with “${text.take(40)}” · $site") { done(); act.runShortcut(sc, text) }
+                else row(R.drawable.ic_send, sc.name, "Shortcut · $site") { done(); Panels(act).useShortcut(sc) }
+            }
+            if (q.startsWith("/")) return
+        } else if (q == "/") {
+            row(R.drawable.ic_send, "Yard Shortcuts", "You have none yet. Tap to add one.") { done(); Panels(act).shortcuts() }
+            return
+        }
         if (sum != null) answerCard(Calc.format(sum), q)
         if (isAddress) row(R.drawable.ic_globe, prettyUrl(url), "Open this site") { openUrl(url) }
         else knownSite(ql)?.let { (site, name) -> row(R.drawable.ic_globe, site, "Open $name") { openUrl("https://$site/") } }

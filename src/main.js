@@ -111,6 +111,8 @@ const DEFAULT_SETTINGS = {
   localNews: true,
   localBoost: 'auto',
   darkWebsites: true,
+  // Ask Yard: 'key' answers inside Yard with your own AI key; the others open that site with the question.
+  askWith: 'auto',
 };
 
 const isInternal = (u) => typeof u === 'string' && u.startsWith(UI_BASE);
@@ -212,6 +214,7 @@ function validSetting(key, value) {
     case 'bankUrl': return value === '' || (typeof value === 'string' && value.length <= 500 && /^https:\/\/[^\s/]+\.[^\s]+$/i.test(value));
     case 'localNews': return typeof value === 'boolean';
     case 'localBoost': return ['auto', 'always', 'off'].includes(value);
+    case 'askWith': return ['key', 'auto', 'claude', 'chatgpt', 'perplexity'].includes(value);
     case 'uiScale': return [80, 90, 100, 110, 125].includes(value);
     case 'defaultZoom': return ZOOM_STEPS.some((z) => Math.round(z * 100) === value);
     default: return false;
@@ -242,7 +245,8 @@ function countryChoices() {
 
 function settingsPayload() {
   return {
-    values: getSettings(),
+    values: { ...getSettings(), askWith: validSetting('askWith', settingsStore.data.askWith) ? settingsStore.data.askWith : (aiReady() ? 'key' : 'auto') },
+    hasAiKey: aiReady(),
     dark: nativeTheme.shouldUseDarkColors,
     calm: !!getSettings().reduceMotion,
     version: app.getVersion(),
@@ -2152,13 +2156,23 @@ function runAction(action) {
     case 'ask':
       if (!arg.trim()) break;
       // No AI key: Smart Ask opens Claude, ChatGPT or Perplexity with the question.
-      if (!aiReady()) createTab(searchUrl(arg.trim(), 'auto'), true);
-      else openSearch(arg, undefined, { ask: true });
+      { const site = askSite(arg.trim());
+        if (site) createTab(searchUrl(arg.trim(), site), true);
+        else openSearch(arg, undefined, { ask: true }); }
       break;
     default: break;
   }
   if (kind !== 'tab' && kind !== 'find' && kind !== 'ask' && kind !== 'shortcut') { const now = activeTab(); if (now && isLive(now)) now.view.webContents.focus(); }
   push();
+}
+
+// Ask Yard: the site to open for this question, or null to answer inside Yard with the user's own AI key.
+// Someone who added a key and never chose keeps answers inside Yard.
+function askSite(question) {
+  const raw = settingsStore.data.askWith;
+  const choice = validSetting('askWith', raw) ? raw : (aiReady() ? 'key' : 'auto');
+  if (choice === 'key') return aiReady() ? null : smartAsk.route(question).engine;
+  return choice === 'auto' ? smartAsk.route(question).engine : choice;
 }
 
 function openAssistant(question) {
@@ -2733,7 +2747,7 @@ function localSuggestions(text, filterId) {
 
   // Ask Yard: questions, longer phrases, or "/ask ...".
   const ask = pre && pre.kind === 'ask' ? words : (!pre && !found.some((x) => x.strong) && (instant.isQuestion(words) || words.split(/\s+/).length >= 4) && !(typedRow && typedRow.type === 'url') ? words : '');
-  const askRow = ask ? { type: 'ask', group: 'ask', title: ask, value: ask, fill: typed, action: `ask:${ask}`, sub: aiReady() ? '' : `Opens in ${SEARCH_ENGINES[smartAsk.route(ask).engine].name} · or add your AI key` } : null;
+  const askRow = ask ? { type: 'ask', group: 'ask', title: ask, value: ask, fill: typed, action: `ask:${ask}`, sub: (() => { const site = askSite(ask); return site ? `Opens in ${SEARCH_ENGINES[site].name}` : ''; })() } : null;
   if (askRow && pre) out.push(askRow);
 
   if (!pre || pre.kind === 'ask') {

@@ -22,6 +22,7 @@
     <a class="brand" href="/" aria-label="Yard home"><img src="/img/mark.svg" alt="" width="30" height="30"><span>yard<i>.</i></span></a>
     <nav aria-label="Main">
       <a href="#features">Features</a>
+      <a href="#ask">Smart Ask</a>
       <a href="/privacy">Privacy</a>
       <a href="#install">Install</a>
       <a href="#faq">Questions</a>
@@ -86,6 +87,22 @@
         </article>
       </div>
       <p class="meta"><a href="/features">See everything Yard can do, and what's new →</a></p>
+    </section>
+
+    <section id="ask" class="section ask">
+      <p class="eyebrow">Smart Ask</p>
+      <h2>Ask once. Yard picks the right AI.</h2>
+      <p class="lede">Yard sends code and careful work to Claude, today's news and prices to Perplexity, and everyday writing to ChatGPT, with your question already filled in. You use your own free or paid account there, and nothing goes through Yard. Try it here.</p>
+      <form id="ask-form" class="askbox" autocomplete="off">
+        <textarea id="ask-text" rows="2" maxlength="4000" placeholder="Ask anything, e.g. reply to a customer who wants Saturday at 10" aria-label="Your question"></textarea>
+        <button class="btn btn-gold" type="submit">Ask</button>
+      </form>
+      <p id="ask-pick" class="ask-pick" aria-live="polite"></p>
+      <div class="ask-try">
+        <button type="button" data-ask="Write a friendly Instagram caption for a fresh fade">Instagram caption</button>
+        <button type="button" data-ask="What is the US dollar exchange rate in Trinidad today?">Exchange rate today</button>
+        <button type="button" data-ask="Help me calculate monthly payments on a TT$50,000 loan at 9% over 5 years">Loan payments</button>
+      </div>
     </section>
 
     <section id="privacy" class="section privacy">
@@ -155,5 +172,6 @@
   </footer>
 
   <script src="/site.js" defer></script>
+  <script src="/smart-ask.js" defer></script>
 </body>
 </html>

@@ -121,3 +121,15 @@ details p { margin: 12px 0 0; color: var(--titanium); font-size: 15.5px; }
 .features-page .how { display: block; margin-top: 6px; color: var(--muted); font-size: 13.5px; }
 .features-page .how::before { content: 'How: '; color: var(--gold); }
 .features-page .when { color: var(--muted); font-size: 13px; margin-right: 6px; }
+
+/* Smart Ask box */
+.ask .lede { max-width: 680px; margin: -24px auto 32px; text-align: center; color: var(--muted, #b9b2a5); line-height: 1.6; }
+.askbox { display: flex; gap: 12px; align-items: stretch; max-width: 720px; margin: 0 auto; }
+.askbox textarea { flex: 1; min-height: 56px; resize: vertical; padding: 16px 18px; border-radius: 12px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.03); color: var(--ivory); font: 400 16px var(--body); line-height: 1.45; }
+.askbox textarea:focus { outline: none; border-color: rgba(217, 183, 124, 0.6); box-shadow: 0 0 0 3px rgba(217, 183, 124, 0.12); }
+.askbox .btn { flex: none; justify-content: center; border: 0; cursor: pointer; }
+.ask-pick { min-height: 1.4em; margin: 14px auto 0; text-align: center; color: var(--gold); font-size: 14px; }
+.ask-try { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
+.ask-try button { padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line-strong); background: transparent; color: var(--ivory); font: 500 13px var(--body); cursor: pointer; }
+.ask-try button:hover { border-color: rgba(217, 183, 124, 0.5); background: rgba(217, 183, 124, 0.06); }
+@media (max-width: 560px) { .askbox { flex-direction: column; } }

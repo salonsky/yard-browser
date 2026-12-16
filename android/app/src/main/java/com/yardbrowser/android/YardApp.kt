@@ -26,6 +26,9 @@ class Tab(val id: Long, val private: Boolean, val session: GeckoSession) {
     var desktop = false
     var thumb: Bitmap? = null
     var state: GeckoSession.SessionState? = null
+    /** Ask Yard: the question and the AI site it went to. The address bar shows the question while the tab stays there. */
+    var askedHost: String? = null
+    var askedText: String? = null
 }
 
 /**
@@ -36,6 +39,7 @@ class YardApp : Application() {
     lateinit var prefs: Prefs; private set
     lateinit var history: History; private set
     lateinit var bookmarks: Bookmarks; private set
+    lateinit var shortcuts: ShortcutStore; private set
     lateinit var downloads: Downloads; private set
     private var rt: GeckoRuntime? = null
 
@@ -58,6 +62,8 @@ class YardApp : Application() {
         prefs = Prefs(this)
         history = History(this)
         bookmarks = Bookmarks(this)
+        ShortcutLib.load(this)
+        shortcuts = ShortcutStore(this)
         downloads = Downloads(this)
     }
 

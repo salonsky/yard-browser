@@ -463,4 +463,100 @@ class Panels(private val act: MainActivity) {
         runCatching { act.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
             .onFailure { runCatching { act.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
     }
+
+    // ---- Yard Shortcuts
+
+    fun shortcuts() {
+        val p = page("Shortcuts")
+        textAction(p, "New") { editShortcut(null) { shortcuts() } }
+        p.list.addView(act.label("Save an instruction once, with examples of how you write. Use it again in one step: Yard opens the AI with everything filled in, using your own account there.", pal, 13f, pal.muted, lines = 0).apply {
+            setPadding(act.dp(12), act.dp(4), act.dp(12), act.dp(6))
+        })
+        val mine = app.shortcuts.all
+        if (mine.isNotEmpty()) {
+            section(p, "Your shortcuts")
+            mine.forEach { sc ->
+                p.list.addView(item(R.drawable.ic_send, null, sc.name, ShortcutLib.AI_NAMES[ShortcutLib.AIS.indexOf(sc.ai).coerceAtLeast(0)], {
+                    act.dialog().setTitle(sc.name).setItems(arrayOf("Use", "Edit", "Delete")) { _, i ->
+                        when (i) {
+                            0 -> useShortcut(sc)
+                            1 -> editShortcut(sc) { shortcuts() }
+                            else -> { app.shortcuts.remove(sc.id); shortcuts(); act.notify("Deleted ${sc.name}", "Undo") { app.shortcuts.put(sc); shortcuts() } }
+                        }
+                    }.show()
+                }))
+            }
+            p.list.addView(act.label("In the address bar, type a shortcut's name and your text, or / to see them all.", pal, 12f, pal.muted, lines = 0).apply {
+                setPadding(act.dp(12), act.dp(10), act.dp(12), 0)
+            })
+        }
+        val left = ShortcutLib.starters.filter { !app.shortcuts.has(it.name) }
+        if (left.isNotEmpty()) {
+            section(p, "Ready-made, tap to add")
+            left.forEach { st ->
+                p.list.addView(item(R.drawable.ic_plus, null, st.name, st.instruction.take(80) + "…", {
+                    editShortcut(st.copy(id = ShortcutLib.make(st.name, st.instruction, "", st.ai)!!.id), isNew = true) { shortcuts() }
+                }))
+            }
+        }
+        section(p, "Make one with AI")
+        p.list.addView(item(R.drawable.ic_spark, null, "Help me write a shortcut", "Opens Claude to help you word it, then paste it here", {
+            act.closePanel()
+            act.newTab(app.current?.private == true, true, url = "https://claude.ai/new?q=" + java.net.URLEncoder.encode(HELP, "UTF-8").replace("+", "%20"))
+        }))
+        act.showPanel(p.root)
+    }
+
+    private val HELP = listOf(
+        "Help me make a \"Yard Shortcut\": a saved instruction that my browser sends to an AI with some text I give it.",
+        "Ask me what I want it to do. Ask me up to 3 short questions if you need to. Then give me:",
+        "1. A short name (under 6 words).",
+        "2. The instruction, written to the AI, in a few clear sentences.",
+        "Keep everything plain and short so I can paste it into Yard.",
+    ).joinToString("\n")
+
+    private fun box(hint: String, lines: Int, text: String, max: Int) = EditText(act).apply {
+        this.hint = hint; setText(text); textSize = 15f
+        setTextColor(pal.text); setHintTextColor(pal.muted)
+        if (lines == 1) setSingleLine(true) else { minLines = 2; maxLines = lines; isSingleLine = false
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
+        filters = arrayOf(android.text.InputFilter.LengthFilter(max))
+    }
+
+    /** Make a new shortcut (sc = null), finish adding a ready-made one, or change one. */
+    private fun editShortcut(sc: Shortcut?, isNew: Boolean = sc == null, after: () -> Unit) {
+        if (isNew && app.shortcuts.full) { act.notify("You have the most shortcuts Yard keeps (${ShortcutLib.maxCount}). Delete one first."); return }
+        val name = box("Name, e.g. Reply to a customer", 1, sc?.name ?: "", ShortcutLib.maxName)
+        val ins = box("What should the AI do?", 6, sc?.instruction ?: "", ShortcutLib.maxInstruction)
+        val ex = box("Examples of how you write (optional): paste 2 or 3 of your own messages", 6, sc?.examples ?: "", ShortcutLib.maxExamples)
+        var ai = ShortcutLib.AIS.indexOf(sc?.ai ?: "auto").coerceAtLeast(0)
+        val aiRow = act.label("Opens in: ${ShortcutLib.AI_NAMES[ai]}", pal, 14f, pal.accent).apply {
+            setPadding(0, act.dp(14), 0, act.dp(6))
+        }
+        aiRow.setOnClickListener {
+            pick("Opens in", ShortcutLib.AI_NAMES, ai) { i -> ai = i; aiRow.text = "Opens in: ${ShortcutLib.AI_NAMES[i]}" }
+        }
+        val form = act.column(name, ins, ex, aiRow).apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0) }
+        val scroll = ScrollView(act).apply { addView(form) }
+        act.dialog().setTitle(if (isNew) "New shortcut" else "Edit shortcut").setView(scroll)
+            .setPositiveButton("Save") { _, _ ->
+                val made = ShortcutLib.make(name.text.toString(), ins.text.toString(), ex.text.toString(), ShortcutLib.AIS[ai], sc?.id)
+                if (made == null) { act.notify("A shortcut needs a name and an instruction."); return@setPositiveButton }
+                app.shortcuts.put(made)
+                act.notify("Saved ${made.name}")
+                after()
+            }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    /** Ask for the text (a customer's message, the details …) and open the AI. */
+    fun useShortcut(sc: Shortcut) {
+        val text = box("Paste or type the text, e.g. the customer's message", 8, "", ShortcutLib.maxInput)
+        val e = if (sc.ai == "auto") "the best AI" else YardData.engine(sc.ai).name
+        val wrap = act.column(text).apply { setPadding(act.dp(20), act.dp(8), act.dp(20), 0) }
+        act.dialog().setTitle(sc.name).setView(wrap)
+            .setPositiveButton("Open $e") { _, _ -> act.closePanel(); act.runShortcut(sc, text.text.toString()) }
+            .setNegativeButton(android.R.string.cancel, null).show()
+        text.requestFocus()
+    }
 }

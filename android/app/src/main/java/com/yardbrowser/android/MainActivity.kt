@@ -698,9 +698,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         YardData.resolveInput(text, app.prefs.engine, YardData.country(app.prefs.country)) ?: ""
 
     /** Opens a page in the current tab. */
-    fun open(url: String) {
+    fun open(url: String, question: String? = null) {
         val t = app.current ?: return
         closePanel()
+        t.askedText = question
+        t.askedHost = question?.let { Uri.parse(url).host }
         t.home = false
         t.url = url
         t.session.loadUri(url)
@@ -733,7 +735,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** Updates the address, lock, progress and back/forward to match the tab. */
     fun refreshBars() {
         val t = app.current ?: return
-        address.text = if (t.home) "" else displayUrl(t.url)
+        address.text = if (t.home) "" else askedText(t) ?: displayUrl(t.url)
         address.hint = if (t.private) "Search privately or type an address" else "Search or type an address"
         val (res, color) = when {
             t.home && t.private -> R.drawable.ic_private to pal.accent
@@ -756,6 +758,14 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         backBtn.alpha = if (t.canBack || !t.home || t.parent != null) 1f else 0.4f
         refreshTrail()
         updateTabCount()
+    }
+
+    /** The Ask Yard question, while the tab is still on the AI site it opened (claude.ai/new?q= becomes claude.ai/chat/…). */
+    private fun askedText(t: Tab): String? {
+        val q = t.askedText ?: return null
+        if (Uri.parse(t.url).host == t.askedHost) return q
+        t.askedText = null; t.askedHost = null
+        return null
     }
 
     private fun displayUrl(url: String): String {
@@ -1184,6 +1194,25 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         dialog().setTitle(title).setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
     }
 
+    /** Opens the shortcut's AI with the instruction, the examples and the text filled in. */
+    fun runShortcut(sc: Shortcut, input: String) {
+        val prompt = ShortcutLib.prompt(sc, input)
+        val e = ShortcutLib.engineFor(sc, prompt)
+        val url = "${e.url}?q=" + java.net.URLEncoder.encode(prompt, "UTF-8").replace("+", "%20")
+        val priv = app.current?.private == true
+        if (url.length > 6000) {
+            // Too long for a link: copy it and open the site to paste it in.
+            copy(prompt)
+            newTab(priv, true, url = e.url)
+            notify("“${sc.name}” is copied. Tap the message box on ${e.name}, paste, then send.")
+            return
+        }
+        val t = newTab(priv, true, url = url)
+        t.askedText = sc.name + (if (input.isNotBlank()) ": " + input.trim().replace(Regex("\\s+"), " ").take(60) else "")
+        t.askedHost = Uri.parse(url).host
+        refreshBars()
+    }
+
     fun copy(text: String) {
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("link", text))
         if (Build.VERSION.SDK_INT < 33) notify("Copied")
@@ -1266,6 +1295,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         sheet.item(R.drawable.ic_download, "Downloads") { Panels(this).downloads() }
         sheet.item(R.drawable.ic_settings, "Settings") { Panels(this).settings() }
         sheet.item(R.drawable.ic_moon, "Appearance") { Panels(this).pickTheme() }
+        sheet.item(R.drawable.ic_send, "Shortcuts") { Panels(this).shortcuts() }
         sheet.item(R.drawable.ic_spark, "What Yard can do") { newTab(false, true, url = "https://yardbrowser.com/features") }
         if (page) {
             sheet.item(R.drawable.ic_desktop, if (t.desktop) "Mobile site" else "Desktop site", t.desktop) { toggleDesktop(t) }

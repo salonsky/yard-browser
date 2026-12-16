@@ -1,8 +1,14 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.23.3",
+  "version": "0.24.0",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.24.0", "date": "2026-12-16", "items": [
+      "Yard Shortcuts on Android: Menu › Shortcuts, or type a shortcut's name in the address bar (/ shows them all).",
+      "Ask Yard with, on the computer: choose Auto, Claude, ChatGPT, Perplexity, or answers inside Yard with your own AI key. Settings › Search.",
+      "On Android, the address bar keeps showing your question after Ask Yard opens the AI.",
+      "Try Smart Ask on yardbrowser.com before you install."
+    ] },
     { "version": "0.23.3", "date": "2026-12-16", "items": [
       "Copy link: one click copies the page's address. Use the link button next to the star, or Menu › Copy link (on Android too)."
     ] },
@@ -34,8 +40,8 @@
       "id": "search", "title": "Search and AI",
       "items": [
         { "name": "Yard Search", "what": "One box for everything: websites, web searches, your open tabs, history, bookmarks and things to do.", "how": "Click the address bar and start typing.", "on": ["computer", "android"] },
-        { "name": "Smart Ask", "what": "Ask a question and Yard opens Claude, ChatGPT or Perplexity, whichever suits it, with your question filled in. It uses your own account there, so it costs nothing extra.", "how": "Type a question and pick Ask Yard. On Android, choose Auto in Settings › Search › Ask Yard with.", "on": ["computer", "android"], "since": "0.22.0" },
-        { "name": "Yard Shortcuts", "what": "Save an instruction once, like \"reply to a customer in my style\", with examples of how you write. Use it again in one step and the AI opens with everything filled in.", "how": "Menu › Shortcuts to make one. Then select text, right-click › Yard Shortcuts, or type its name in the address bar (/ shows them all).", "on": ["computer"], "since": "0.23.0" },
+        { "name": "Smart Ask", "what": "Ask a question and Yard opens Claude, ChatGPT or Perplexity, whichever suits it, with your question filled in. It uses your own account there, so it costs nothing extra.", "how": "Type a question and pick Ask Yard. Choose where it goes in Settings › Search › Ask Yard with. You can try it on yardbrowser.com too.", "on": ["computer", "android"], "since": "0.22.0" },
+        { "name": "Yard Shortcuts", "what": "Save an instruction once, like \"reply to a customer in my style\", with examples of how you write. Use it again in one step and the AI opens with everything filled in.", "how": "Menu › Shortcuts to make one. Then type its name in the address bar (/ shows them all). On the computer you can also select text and right-click › Yard Shortcuts.", "on": ["computer", "android"], "since": "0.23.0" },
         { "name": "Assistant", "what": "Summarise a page, compare your open tabs, or draft a caption or a reply to a customer, with your own Gemini, ChatGPT or Claude key.", "how": "Menu › Assistant, or Ctrl+Shift+A. Add your key in Settings › AI.", "on": ["computer"] },
         { "name": "Yard Answer", "what": "A short AI answer with its sources at the top of your search results.", "how": "Turn it on in Settings. Needs your own AI key.", "on": ["computer"] },
         { "name": "Yard Recall", "what": "Find a page you visited by describing it. Sign-in, banking and payment pages are never kept.", "how": "Type something like \"the video about exercise I watched yesterday\".", "on": ["computer"] },

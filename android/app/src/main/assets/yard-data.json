@@ -1,5 +1,5 @@
 {
- "note": "Made by tools/android-data.js from src/countries.js, src/cities.js and src/address.js. Do not edit by hand.",
+ "note": "Made by tools/android-data.js from src/countries.js, src/cities.js, src/address.js, src/router.js and src/shortcuts.js. Do not edit by hand.",
  "zones": {
   "America/Port_of_Spain": "TT",
   "America/Jamaica": "JM",
@@ -484,5 +484,61 @@
    "reason": "quick question"
   }
  },
- "defaultEngine": "brave"
+ "defaultEngine": "brave",
+ "shortcuts": {
+  "starters": [
+   {
+    "name": "Reply to a customer",
+    "instruction": "Write a short, friendly reply to this customer message for my business. Sound like me (see my examples), keep it warm and professional, and end with a clear next step. Give only the reply.",
+    "sites": [
+     "web.whatsapp.com",
+     "instagram.com",
+     "facebook.com",
+     "messenger.com"
+    ],
+    "ai": "chatgpt"
+   },
+   {
+    "name": "Social media post",
+    "instruction": "Write a social media post for my business about the text below. Keep it short and lively, add a call to book, and suggest 3 to 5 hashtags. Sound like me (see my examples).",
+    "sites": [
+     "instagram.com",
+     "facebook.com",
+     "tiktok.com"
+    ],
+    "ai": "chatgpt"
+   },
+   {
+    "name": "Quote or invoice wording",
+    "instruction": "Turn the details below into a clear, polite quote for a customer: list each item with its price, the total, what is included, and how to pay or book. Use TT$ unless another currency is given.",
+    "sites": [],
+    "ai": "claude"
+   },
+   {
+    "name": "Explain in plain words",
+    "instruction": "Explain the text below in plain, simple words, as if to a busy business owner. Then list anything I need to do or watch out for.",
+    "sites": [],
+    "ai": "claude"
+   },
+   {
+    "name": "Polite follow-up",
+    "instruction": "Write a short, polite follow-up message about the text below, for someone who has not answered yet. Friendly, not pushy, and in my style.",
+    "sites": [
+     "mail.google.com",
+     "outlook.live.com",
+     "outlook.office.com",
+     "web.whatsapp.com"
+    ],
+    "ai": "chatgpt"
+   }
+  ],
+  "limits": {
+   "name": 60,
+   "instruction": 2000,
+   "examples": 4000,
+   "sites": 20,
+   "input": 4000,
+   "count": 100
+  }
+ }
 }
