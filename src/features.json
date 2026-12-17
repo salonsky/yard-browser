@@ -1,8 +1,14 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.26.0", "date": "2026-12-16", "items": [
+      "Side by Side is easier to reach: a button next to the star, Ctrl+Shift+S, or pull a tab down onto the page.",
+      "Right-click a link › Open link on the other side.",
+      "Choose sizes (⅓, ½, ⅔) or one page above the other from the button or by right-clicking the divider.",
+      "Save a pair, like your booking page and WhatsApp, to open them together any time. Side by Side also comes back after a restart."
+    ] },
     { "version": "0.25.0", "date": "2026-12-16", "items": [
       "Side by Side: two pages in one window, with a divider you can drag. Menu › Side by Side, right-click a tab, or type \"side by side\".",
       "Install a site as an app: WhatsApp, Gmail or your booking page get their own icon and window. Menu › Install this site as an app.",
@@ -91,7 +97,7 @@
         { "name": "Swipe tabs", "what": "Swipe the bottom bar to move between tabs, and swipe a tab sideways on the tabs screen to close it.", "how": "On the bottom bar, or on the tabs screen.", "on": ["android"], "since": "0.22.1" },
         { "name": "Sleeping tabs", "what": "Tabs you haven't used for 30 minutes give their memory back so Yard stays fast.", "how": "On by default.", "on": ["computer"] },
         { "name": "Bookmarks, history and downloads", "what": "Save pages, find where you've been and open what you downloaded.", "how": "In the menu. On the computer, Ctrl+D bookmarks a page.", "on": ["computer", "android"] },
-        { "name": "Side by Side", "what": "Two pages in one window, like your booking page next to WhatsApp, with a divider you can drag.", "how": "Menu › Side by Side, right-click a tab, or type \"side by side\" in the address bar. Double-click the divider for equal sizes.", "on": ["computer"], "since": "0.25.0" },
+        { "name": "Side by Side", "what": "Two pages in one window, like your booking page next to WhatsApp. Drag the divider, pick a size, put one above the other, save pairs you use every day, and it comes back after a restart.", "how": "The Side by Side button next to the star, Ctrl+Shift+S, pull a tab down onto the page, or right-click a link › Open link side by side. Right-click the divider for sizes and more.", "on": ["computer"], "since": "0.25.0" },
         { "name": "Install a site as an app", "what": "A site you use all day gets its own icon on your desktop and taskbar, and opens in its own window, signed in.", "how": "Open the site, then Menu › Install this site as an app.", "on": ["computer"], "since": "0.25.0" },
         { "name": "Copy link", "what": "Copy the address of the page you're on in one tap, ready to paste into WhatsApp, an email or a post.", "how": "The link button next to the star on the computer, or Menu › Copy link. On Android, Menu › Copy link.", "on": ["computer", "android"], "since": "0.23.3" },
         { "name": "Find on page", "what": "Find words on the page you're reading.", "how": "Menu › Find, or Ctrl+F.", "on": ["computer", "android"] },

@@ -4,9 +4,16 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
 <title>Side by Side</title>
-<style>html, body { margin: 0; height: 100%; background: transparent; cursor: col-resize; user-select: none; }</style>
+<style>
+html, body { margin: 0; height: 100%; background: transparent; cursor: col-resize; user-select: none; font: 600 15px system-ui, sans-serif; }
+body.rows { cursor: row-resize; } body.drop { cursor: grabbing; background: rgba(5, 8, 14, .25); }
+.zone { position: fixed; border-radius: 16px; border: 2px dashed rgba(220, 193, 141, .55); background: rgba(220, 193, 141, .08); display: grid; place-items: center; transition: background .12s, border-color .12s; }
+.zone.hot { background: rgba(220, 193, 141, .28); border-style: solid; border-color: #DCC18D; }
+.zone span { padding: 10px 16px; border-radius: 999px; background: rgba(11, 14, 22, .85); color: #F6F3EB; }
+</style>
 </head>
 <body>
+<script src="shield-mode.js"></script>
 <script src="shield.js"></script>
 </body>
 </html>

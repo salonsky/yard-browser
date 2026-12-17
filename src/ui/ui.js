@@ -67,13 +67,29 @@ function renderTabs() {
         e.preventDefault();
         window.yard.closeTab(tab.id);
       } else if (e.button === 0) {
+        const before = state.activeId;
         window.yard.activateTab(tab.id);
+        startTabDrag(tab.id, before, e);
       }
     });
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); window.yard.tabMenu(tab.id, e.clientX, e.clientY); });
     el.classList.toggle('split', (state.splitIds || []).includes(tab.id));
     tablist.appendChild(el);
   }
+}
+
+// Side by Side: pull a tab down onto the page to put it on the left or right
+// of the tab you were on.
+function startTabDrag(tabId, otherId, down) {
+  if (otherId == null || otherId === tabId) return;
+  const y0 = down.clientY;
+  const move = (e) => {
+    if (!(e.buttons & 1)) { stop(); return; }
+    if (e.clientY - y0 > 22) { stop(); window.yard.splitTabDrag(tabId, otherId); }
+  };
+  const stop = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', stop); };
+  document.addEventListener('mousemove', move);
+  document.addEventListener('mouseup', stop);
 }
 
 // What sits at the top level of the bookmarks bar, in order: bookmarks and
@@ -219,6 +235,7 @@ function render() {
   star.classList.toggle('on', !!state.bookmarked);
   star.disabled = !state.url;
   $('copy-link').disabled = !state.url;
+  $('split-btn').classList.toggle('on', (state.splitIds || []).includes(state.activeId));
   $('zoom').hidden = !state.url;
   $('zoom-pct').textContent = `${state.zoom || 100}%`;
   $('zoom').classList.toggle('changed', (state.zoom || 100) !== 100);
@@ -331,6 +348,12 @@ function showCopied() {
   copiedTimer = setTimeout(() => { b.classList.remove('copied'); b.title = 'Copy link'; }, 1600);
 }
 $('copy-link').addEventListener('click', async () => { if (await window.yard.copyLink()) showCopied(); });
+
+// Side by Side button: click opens the choices; the menu also ends or adjusts it.
+$('split-btn').addEventListener('click', () => {
+  const r = $('split-btn').getBoundingClientRect();
+  window.yard.splitMenu(r.left, r.bottom + 4);
+});
 window.yard.onLinkCopied(showCopied);
 $('menu').addEventListener('click', () => {
   const r = $('menu').getBoundingClientRect();
@@ -671,8 +694,10 @@ window.yard.onStage((s) => {
   put($('stage-a'), sp && sp.a);
   put($('stage-b'), sp && sp.b);
   put($('split-bar'), sp && sp.divider);
+  $('split-bar').classList.toggle('rows', !!sp && !!sp.vertical);
   $('stage-a').classList.toggle('active', !!sp && sp.active === 'a');
   $('stage-b').classList.toggle('active', !!sp && sp.active === 'b');
 });
 $('split-bar').addEventListener('mousedown', (e) => { if (e.button === 0) { e.preventDefault(); window.yard.splitDragStart(); } });
 $('split-bar').addEventListener('dblclick', () => window.yard.splitEqual());
+$('split-bar').addEventListener('contextmenu', (e) => { e.preventDefault(); window.yard.splitMenu(e.clientX, e.clientY); });

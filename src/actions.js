@@ -61,6 +61,10 @@ function match(text, ctx = {}) {
 
   // Side by Side: "side by side", "split screen", "split with youtube", "end split"
   if (/^(end|close|stop|exit) (side by side|split( screen| view)?)$/.test(q)) add('split:end', 'End Side by Side', 'Back to one page');
+  else if (/^(split |side by side )?(top and bottom|one above the other|stacked)$/.test(q)) add('split:rows', 'Side by Side, top and bottom', 'One page above the other');
+  else if (/^(split |side by side )?(left and right)$/.test(q)) add('split:cols', 'Side by Side, left and right', 'Pages next to each other');
+  else if (/^swap (sides|pages)$/.test(q)) add('split:swap', 'Swap sides', 'Switch the two pages around');
+  else if (/^save (this )?(pair|split)$/.test(q)) add('split:save', 'Save this pair', 'Open these two pages together later from Side by Side');
   else if ((m = q.match(/^(side by side|split( screen| view)?|two pages)( with (.+))?$/))) {
     const word = (m[4] || '').trim();
     const hits = word ? tabs.filter((t) => !t.active && `${hostOf(t.url)} ${t.title || ''}`.toLowerCase().includes(word)) : [];

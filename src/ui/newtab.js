@@ -57,6 +57,7 @@ function apply(payload) {
   $('q').placeholder = `Search ${engine.name.replace(/ \(AI answers\)$/, '')} or enter a website`;
 
   $('welcome').hidden = !!values.importOffered;
+  if (!$('welcome').hidden) $('split-tip').hidden = true; // one tip at a time
   searchWindowOn = values.searchWindow !== false;
   const c = options.country;
   $('wipay').hidden = !c.wipay;
@@ -78,6 +79,13 @@ function apply(payload) {
     $('place').hidden = true;
   }
 }
+
+// First-time tip for Side by Side, until it has been used or closed.
+(async () => {
+  try { $('split-tip').hidden = !(await window.yard.splitTipWanted()) || !$('welcome').hidden; } catch (_) { /* older Yard */ }
+})();
+$('split-tip-go').addEventListener('click', () => { $('split-tip').hidden = true; window.yard.splitToggle(); });
+$('split-tip-x').addEventListener('click', () => { $('split-tip').hidden = true; window.yard.splitTipDone(); });
 
 $('welcome-go').addEventListener('click', () => {
   window.yard.setSetting('importOffered', true);

@@ -674,3 +674,8 @@ body.compact #sidebar button[data-page].active::before { left: -5px; }
 #split-bar span { width: 4px; height: 44px; border-radius: 3px; background: var(--muted); opacity: .55; transition: opacity .15s, background .15s; }
 #split-bar:hover span { opacity: 1; background: var(--gold); }
 .tab.split::after { content: ''; position: absolute; left: 3px; top: 50%; width: 3px; height: 14px; margin-top: -7px; border-radius: 2px; background: var(--gold); }
+
+#split-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+#split-btn.on { color: var(--gold); }
+#split-bar.rows { cursor: row-resize; }
+#split-bar.rows span { width: 44px; height: 4px; }

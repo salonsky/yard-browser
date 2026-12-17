@@ -468,16 +468,102 @@ function splitPartner(id) { if (!split) return null; if (split.a === id) return 
 function inSplit(id) { return !!split && (split.a === id || split.b === id); }
 
 // Puts a tab beside the active one: an open tab, or a new tab when none is given.
-function openSideBySide(otherId) {
+function openSideBySide(otherId, url, opts = {}) {
   const active = activeTab();
   if (!active || !win) return;
   if (split) endSideBySide();
   let other = otherId != null ? tabs.find((t) => t.id === otherId && t.id !== active.id) : null;
-  if (!other) other = createTab(NEWTAB_URL, false, { private: active.private });
+  if (!other) other = createTab(url && isWeb(url) ? url : NEWTAB_URL, false, { private: active.private });
   if (other.sleep) wakeTab(other);
-  split = { a: active.id, b: other.id, ratio: 0.5 };
+  split = { a: active.id, b: other.id, ratio: opts.ratio || 0.5, vertical: !!opts.vertical };
+  noteSplitUsed();
   layout();
   push();
+}
+
+// The shortcut and the toolbar button: start Side by Side with the last tab
+// you used (or a new tab), or end it.
+function toggleSideBySide() {
+  if (split && inSplit(activeId)) { endSideBySide(); return; }
+  const active = activeTab();
+  if (!active) return;
+  const last = tabs.filter((t) => t.id !== active.id && t.private === active.private)
+    .sort((x, y) => (y.lastActive || 0) - (x.lastActive || 0))[0];
+  openSideBySide(last ? last.id : null);
+}
+
+// A link from a page: on the other side when Side by Side is on, else a new side.
+function openOnOtherSide(fromTab, url) {
+  if (!isWeb(url)) return;
+  const partner = fromTab && tabs.find((t) => t.id === splitPartner(fromTab.id));
+  if (partner && isLive(partner)) { partner.view.webContents.loadURL(url).catch(() => {}); return; }
+  if (fromTab && fromTab.id !== activeId) activateTab(fromTab.id);
+  openSideBySide(null, url);
+}
+
+function setSplitRatio(r) { if (split) { split.ratio = r; layout(); } }
+function setSplitVertical(v) { if (split) { split.vertical = !!v; layout(); push(); } }
+
+// Saved pairs: two sites that open together, like the booking page and WhatsApp.
+let splitPairsStore = null;
+function savedPairs() { return splitPairsStore && Array.isArray(splitPairsStore.data) ? splitPairsStore.data : []; }
+function saveCurrentPair() {
+  if (!split || !splitPairsStore) return;
+  const a = tabs.find((t) => t.id === split.a);
+  const b = tabs.find((t) => t.id === split.b);
+  if (!a || !b || a.private) return;
+  const ua = a.view && !a.view.webContents.isDestroyed() ? a.view.webContents.getURL() : '';
+  const ub = b.view && !b.view.webContents.isDestroyed() ? b.view.webContents.getURL() : '';
+  if (!isWeb(ua) || !isWeb(ub)) return;
+  const short = (t, u) => (siteapps.appName(tabTitle(t), hostKey(u)) || hostKey(u)).slice(0, 24);
+  const name = `${short(a, ua)} + ${short(b, ub)}`;
+  const list = savedPairs().filter((p) => !(p.a === ua && p.b === ub));
+  list.unshift({ name, a: ua, b: ub, ratio: split.ratio, vertical: !!split.vertical });
+  splitPairsStore.data = list.slice(0, 12);
+  splitPairsStore.save();
+}
+function openSavedPair(i) {
+  const p = savedPairs()[i];
+  if (!p || !isWeb(p.a) || !isWeb(p.b)) return;
+  createTab(p.a, true);
+  openSideBySide(null, p.b, { ratio: p.ratio, vertical: p.vertical });
+}
+function removeSavedPair(i) {
+  if (!splitPairsStore) return;
+  splitPairsStore.data = savedPairs().filter((_, n) => n !== i);
+  splitPairsStore.save();
+}
+
+// The first-time tip on the new tab page stops once Side by Side has been used.
+function noteSplitUsed() {
+  if (settingsStore && !settingsStore.data.splitUsed) { settingsStore.data.splitUsed = true; settingsStore.save(); }
+}
+
+// Dragging a tab down onto the left or right half of the page puts it there.
+let tabDrop = null; // { tabId, otherId }
+let lastPageArea = null; // where the page sits in the window, for the tab drop layer
+function startTabDrop(tabId, otherId) {
+  if (!win || splitShield) return;
+  const t = tabs.find((x) => x.id === tabId);
+  const o = tabs.find((x) => x.id === otherId);
+  if (!t || !o || t.id === o.id || t.private !== o.private) return;
+  tabDrop = { tabId, otherId };
+  const area = lastPageArea || { x: 0, y: 0, w: win.getContentSize()[0], h: win.getContentSize()[1] };
+  startSplitDrag(`drop&x=${area.x}&y=${area.y}&w=${area.w}&h=${area.h}`);
+}
+function finishTabDrop(side) {
+  const d = tabDrop;
+  tabDrop = null;
+  endSplitDrag();
+  if (!d || (side !== 'left' && side !== 'right')) return;
+  if (split) endSideBySide();
+  const t = tabs.find((x) => x.id === d.tabId);
+  const o = tabs.find((x) => x.id === d.otherId);
+  if (!t || !o) return;
+  for (const x of [t, o]) if (x.sleep) wakeTab(x);
+  split = side === 'left' ? { a: t.id, b: o.id, ratio: 0.5, vertical: false } : { a: o.id, b: t.id, ratio: 0.5, vertical: false };
+  noteSplitUsed();
+  activateTab(t.id);
 }
 
 function endSideBySide() {
@@ -493,29 +579,33 @@ function endSideBySide() {
 
 function swapSides() {
   if (!split) return;
-  split = { a: split.b, b: split.a, ratio: 1 - split.ratio };
+  split = { a: split.b, b: split.a, ratio: 1 - split.ratio, vertical: !!split.vertical };
   layout();
   push();
 }
 
 // Dragging the divider: a see-through layer over the pages follows the mouse until it is let go.
-function startSplitDrag() {
-  if (!split || !win || splitShield) return;
+function startSplitDrag(mode) {
+  if (!win || splitShield || (!split && !mode)) return;
   splitShield = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   splitShield.setBackgroundColor('#00000000');
   const [w, h] = win.getContentSize();
   splitShield.setBounds({ x: 0, y: 0, width: w, height: h });
   win.contentView.addChildView(splitShield);
-  splitShield.webContents.loadURL(UI_BASE + 'shield.html').catch(() => {});
+  splitShield.webContents.loadURL(UI_BASE + 'shield.html' + (mode ? `?mode=${mode}` : (split && split.vertical ? '?mode=rows' : ''))).catch(() => {});
 }
-function moveSplit(x) {
-  if (!split || !splitArea || typeof x !== 'number' || !Number.isFinite(x)) return;
-  const avail = splitArea.w - splitArea.div;
+function moveSplit(x, y) {
+  if (!split || !splitArea) return;
+  const v = !!split.vertical;
+  const pos = v ? y : x;
+  if (typeof pos !== 'number' || !Number.isFinite(pos)) return;
+  const avail = (v ? splitArea.h : splitArea.w) - splitArea.div;
   if (avail <= 0) return;
-  split.ratio = Math.min(0.8, Math.max(0.2, (x - splitArea.x - splitArea.div / 2) / avail));
+  split.ratio = Math.min(0.8, Math.max(0.2, (pos - (v ? splitArea.y : splitArea.x) - splitArea.div / 2) / avail));
   layout();
 }
 function endSplitDrag() {
+  tabDrop = null;
   if (!splitShield) return;
   try { win.contentView.removeChildView(splitShield); } catch (_) { /* not attached */ }
   if (!splitShield.webContents.isDestroyed()) splitShield.webContents.close();
@@ -524,22 +614,42 @@ function endSplitDrag() {
 }
 
 function sideBySideMenu() {
+  const pairs = savedPairs();
+  const pairMenu = pairs.length ? [{ label: 'Saved pairs', submenu: [
+    ...pairs.map((p, i) => ({ label: p.name, click: () => openSavedPair(i) })),
+    { type: 'separator' },
+    { label: 'Remove a saved pair', submenu: pairs.map((p, i) => ({ label: p.name, click: () => removeSavedPair(i) })) },
+  ] }] : [];
   if (split && inSplit(activeId)) {
+    const r = split.ratio;
     return [
+      { label: 'Left page smaller (⅓)', type: 'radio', checked: Math.abs(r - 1 / 3) < 0.03, click: () => setSplitRatio(1 / 3) },
+      { label: 'Equal sizes (½)', type: 'radio', checked: Math.abs(r - 0.5) < 0.03, click: () => setSplitRatio(0.5) },
+      { label: 'Left page bigger (⅔)', type: 'radio', checked: Math.abs(r - 2 / 3) < 0.03, click: () => setSplitRatio(2 / 3) },
+      { type: 'separator' },
+      split.vertical
+        ? { label: 'Side by side (left and right)', click: () => setSplitVertical(false) }
+        : { label: 'One above the other (top and bottom)', click: () => setSplitVertical(true) },
       { label: 'Swap sides', click: () => swapSides() },
-      { label: 'Equal sizes', click: () => { split.ratio = 0.5; layout(); } },
-      { label: 'End Side by Side', click: () => endSideBySide() },
+      { type: 'separator' },
+      ...(activeTab() && !activeTab().private ? [{ label: 'Save this pair', click: () => saveCurrentPair() }] : []),
+      ...pairMenu,
+      { label: 'End Side by Side', accelerator: 'CmdOrCtrl+Shift+S', click: () => endSideBySide() },
     ];
   }
   const active = activeTab();
   const others = tabs.filter((t) => active && t.id !== active.id && t.private === active.private);
+  const apps = Object.values(SIDE_APPS);
+  const marks = (Array.isArray(bookmarks && bookmarks.data) ? bookmarks.data : []).filter((b) => b && isWeb(b.url)).slice(0, 6);
   return [
-    { label: 'New tab', click: () => openSideBySide(null) },
-    ...(others.length ? [{ type: 'separator' }] : []),
-    ...others.slice(-12).reverse().map((t) => ({
-      label: (tabTitle(t) || 'Tab').slice(0, 60),
-      click: () => openSideBySide(t.id),
-    })),
+    { label: 'New tab beside this one', accelerator: 'CmdOrCtrl+Shift+S', click: () => openSideBySide(null) },
+    ...(others.length ? [{ type: 'separator' }, { label: 'An open tab', enabled: false }] : []),
+    ...others.slice(-10).reverse().map((t) => ({ label: `   ${(tabTitle(t) || 'Tab').slice(0, 56)}`, click: () => openSideBySide(t.id) })),
+    { type: 'separator' },
+    { label: 'A favourite site', enabled: false },
+    ...apps.map((a) => ({ label: `   ${a.name}`, click: () => openSideBySide(null, a.url) })),
+    ...marks.map((b) => ({ label: `   ${String(b.title || hostKey(b.url)).slice(0, 56)}`, click: () => openSideBySide(null, b.url) })),
+    ...(pairMenu.length ? [{ type: 'separator' }, ...pairMenu] : []),
   ];
 }
 
@@ -567,6 +677,7 @@ function layout() {
   const radius = full ? 0 : Math.round(CARD_RADIUS * uiScale());
   const pageW = Math.max(0, w - x - panel - gap - (panel ? gap : 0));
   const pageH = Math.max(0, h - y - gap);
+  lastPageArea = { x, y, w: pageW, h: pageH };
   const s = uiScale();
   // Private tabs behind the PIN: show the lock screen in their place.
   if (privateLocked(active)) {
@@ -588,18 +699,19 @@ function layout() {
     const left = tabs.find((t) => t.id === split.a);
     const right = tabs.find((t) => t.id === split.b);
     const div = Math.round(SPLIT_GAP * uiScale());
-    const lw = Math.round((pageW - div) * split.ratio);
-    const rw = Math.max(0, pageW - div - lw);
-    left.view.setBounds({ x, y, width: lw, height: pageH });
-    right.view.setBounds({ x: x + lw + div, y, width: rw, height: pageH });
+    const v = !!split.vertical; // top and bottom
+    const size = v ? pageH : pageW;
+    const first = Math.round((size - div) * split.ratio);
+    const second = Math.max(0, size - div - first);
+    const ra = v ? { x, y, width: pageW, height: first } : { x, y, width: first, height: pageH };
+    const rb = v ? { x, y: y + first + div, width: pageW, height: second } : { x: x + first + div, y, width: second, height: pageH };
+    const rd = v ? { x, y: y + first, width: pageW, height: div } : { x: x + first, y, width: div, height: pageH };
+    left.view.setBounds(ra);
+    right.view.setBounds(rb);
     for (const t of [left, right]) { try { t.view.setBorderRadius(radius); } catch (_) { /* older Electron */ } attachView(t.view); }
-    splitArea = { x, w: pageW, div };
-    splitStage = {
-      a: { x: x / s, y: y / s, w: lw / s, h: pageH / s },
-      b: { x: (x + lw + div) / s, y: y / s, w: rw / s, h: pageH / s },
-      divider: { x: (x + lw) / s, y: y / s, w: div / s, h: pageH / s },
-      active: active.id === split.a ? 'a' : 'b',
-    };
+    splitArea = { x, y, w: pageW, h: pageH, div };
+    const css = (r) => ({ x: r.x / s, y: r.y / s, w: r.width / s, h: r.height / s });
+    splitStage = { a: css(ra), b: css(rb), divider: css(rd), vertical: v, active: active.id === split.a ? 'a' : 'b' };
   } else if (!privateLocked(active)) {
     if (split && inSplit(active.id)) { const p = tabs.find((t) => t.id === splitPartner(active.id)); if (p && p.view) { try { win.contentView.removeChildView(p.view); } catch (_) { /* not attached */ } } }
     active.view.setBounds({ x, y, width: pageW, height: pageH });
@@ -900,6 +1012,7 @@ function wire(tab) {
     if (p.linkURL && isWeb(p.linkURL)) {
       items.push(
         { label: 'Open link in new tab', click: () => createTab(p.linkURL, true, { private: tab.private }) },
+        { label: inSplit(tab.id) ? 'Open link on the other side' : 'Open link side by side', click: () => openOnOtherSide(tab, p.linkURL) },
         ...(tab.private ? [] : [{ label: 'Open link in private tab', click: () => createTab(p.linkURL, true, { private: true }) }]),
         { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
         { type: 'separator' },
@@ -1178,13 +1291,18 @@ function saveSession() {
   if (!sessionStore || sessionLocked || !tabs.length) return;
   const list = [];
   let active = 0;
+  const at = {};
   for (const t of tabs) {
     const e = sessionEntry(t);
     if (!e) continue;
     if (t.id === activeId) active = list.length;
+    at[t.id] = list.length;
     list.push(e);
   }
-  sessionStore.data = { tabs: list, active };
+  // Side by Side comes back after a restart too.
+  const pair = split && at[split.a] != null && at[split.b] != null
+    ? { a: at[split.a], b: at[split.b], ratio: split.ratio, vertical: !!split.vertical } : null;
+  sessionStore.data = { tabs: list, active, split: pair };
   sessionStore.save();
 }
 
@@ -1202,14 +1320,22 @@ function restoreSession() {
   if (!getSettings().restoreTabs || !list.length) return false;
   const active = Math.min(Math.max(0, saved.active | 0), list.length - 1);
   let created = 0;
+  const made = {};
   list.forEach((e, i) => {
     if (!e) return;
     const url = e.page && PAGES[e.page] ? pageUrl(e.page) : e.url;
     if (!isWeb(url) && !isInternal(url)) return;
-    createTab(url, i === active, { sleep: { title: e.title, entries: Array.isArray(e.entries) ? e.entries : null, index: e.index } });
+    made[i] = createTab(url, i === active, { sleep: { title: e.title, entries: Array.isArray(e.entries) ? e.entries : null, index: e.index } });
     created += 1;
   });
   if (created && !activeTab()) activateTab(tabs[0].id);
+  const sp = saved.split;
+  if (sp && made[sp.a] && made[sp.b] && (sp.a === active || sp.b === active)) {
+    for (const t of [made[sp.a], made[sp.b]]) if (t.sleep) wakeTab(t);
+    split = { a: made[sp.a].id, b: made[sp.b].id, ratio: Math.min(0.8, Math.max(0.2, Number(sp.ratio) || 0.5)), vertical: !!sp.vertical };
+    layout();
+    push();
+  }
   return created > 0;
 }
 
@@ -2453,7 +2579,13 @@ function runAction(action) {
     case 'theme': if (arg === 'dark' || arg === 'light') setSetting('theme', arg); break;
     case 'reset-site': resetSite(); break;
     case 'install-app': installSiteApp(); break;
-    case 'split': if (arg === 'end') endSideBySide(); else openSideBySide(arg === 'new' ? null : Number(arg)); break;
+    case 'split':
+      if (arg === 'end') endSideBySide();
+      else if (arg === 'rows' || arg === 'cols') { if (split) setSplitVertical(arg === 'rows'); else { openSideBySide(null, null, { vertical: arg === 'rows' }); } }
+      else if (arg === 'swap') swapSides();
+      else if (arg === 'save') saveCurrentPair();
+      else openSideBySide(arg === 'new' ? null : Number(arg));
+      break;
     case 'assistant': if (arg === 'summarise') openAssistant({ preset: 'summary' }); else if (arg === 'compare') openAssistant({ preset: 'compare' }); break;
     case 'translate': translatePage(); break;
     case 'bookmark': toggleBookmark(); break;
@@ -3889,7 +4021,19 @@ function setupIpc() {
   handle('page:copyLink', () => copyLink());
   handle('split:dragStart', () => startSplitDrag());
   // The layer may be zoomed like Yard's own pages: turn its CSS pixels into window pixels.
-  handle('split:drag', (x) => moveSplit(Number(x) * (splitShield && !splitShield.webContents.isDestroyed() ? splitShield.webContents.getZoomFactor() : 1)));
+  handle('split:drag', (x, y) => {
+    const z = splitShield && !splitShield.webContents.isDestroyed() ? splitShield.webContents.getZoomFactor() : 1;
+    moveSplit(Number(x) * z, Number(y) * z);
+  });
+  handle('split:menu', (x, y) => {
+    if (!win) return;
+    Menu.buildFromTemplate(sideBySideMenu()).popup({ window: win, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0) });
+  });
+  handle('split:toggle', () => toggleSideBySide());
+  handle('split:tabDrag', (tabId, otherId) => startTabDrop(Number(tabId), Number(otherId)));
+  handle('split:drop', (side) => finishTabDrop(String(side || '')));
+  handle('split:tipDone', () => noteSplitUsed());
+  handle('split:tipWanted', () => !(settingsStore && settingsStore.data.splitUsed) && tabs.filter((t) => !t.private).length >= 2);
   handle('split:dragEnd', () => endSplitDrag());
   handle('split:equal', () => { if (split) { split.ratio = 0.5; layout(); } });
   handle('tab:menu', (id, x, y) => {
@@ -4078,6 +4222,7 @@ function buildMenu() {
         { label: 'Bookmark This Page', accelerator: 'CmdOrCtrl+D', click: () => toggleBookmark() },
         { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
         { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
+        { label: 'Side by Side', accelerator: 'CmdOrCtrl+Shift+S', click: () => toggleSideBySide() },
         { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
         { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
         { type: 'separator' },
@@ -4373,6 +4518,7 @@ app.whenReady().then(async () => {
   favStore = new Store(path.join(dir, 'favicons.json'), {});
   workStore = new Store(path.join(dir, 'workmode.json'), { on: false, salt: '', hash: '', sites: [] });
   privateLockStore = new Store(path.join(dir, 'privatelock.json'), { salt: '', hash: '' });
+  splitPairsStore = new Store(path.join(dir, 'splitpairs.json'), []);
   shortcutStore = new Store(path.join(dir, 'shortcuts.json'), []);
   if (!Array.isArray(shortcutStore.data)) shortcutStore.data = [];
   windowStore = new Store(path.join(dir, 'window.json'), {});
@@ -4435,7 +4581,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, workStore, privateLockStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
+  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, workStore, privateLockStore, splitPairsStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
 });
 
 app.on('window-all-closed', () => app.quit());
