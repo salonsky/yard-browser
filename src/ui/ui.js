@@ -235,6 +235,8 @@ function render() {
   star.classList.toggle('on', !!state.bookmarked);
   star.disabled = !state.url;
   $('copy-link').disabled = !state.url;
+  $('think-btn').classList.toggle('on', !!state.thinkOpen);
+  $('think-btn').disabled = !state.url;
   const sb = $('school-badge');
   sb.hidden = !state.school;
   if (state.school) sb.title = `Managed by ${state.school.name}${state.school.unlocked ? ' (settings unlocked by a teacher)' : ''}`;
@@ -351,6 +353,8 @@ function showCopied() {
   copiedTimer = setTimeout(() => { b.classList.remove('copied'); b.title = 'Copy link'; }, 1600);
 }
 $('copy-link').addEventListener('click', async () => { if (await window.yard.copyLink()) showCopied(); });
+
+$('think-btn').addEventListener('click', () => window.yard.thinkToggle());
 
 // Side by Side button: click opens the choices; the menu also ends or adjusts it.
 $('split-btn').addEventListener('click', () => {

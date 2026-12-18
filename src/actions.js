@@ -88,6 +88,7 @@ function match(text, ctx = {}) {
     if (/^translate( (this|the))?( page| site| website)?( (to|into) english)?$/.test(q)) add('translate', 'Translate this page', 'Into English, with your AI');
     if (/^(bookmark|save|star) (this|the page|this page|it)$/.test(q)) add('bookmark', 'Bookmark this page', ctx.page.title || '');
     if (/^print( (this|the))?( page)?$/.test(q)) add('print', 'Print this page', '');
+    if (/^(think( it)? through|check this( page| article)?|is this (true|real|fake)\??|fact ?check( this)?)$/.test(q)) add('think', 'Think it through', 'Four questions to ask about this page');
     if (/^(install|pin|add)( this)?( (site|page|website))? as (an )?app$|^make (this|it) an app$/.test(q)) add('install-app', 'Install this site as an app', `${hostOf(ctx.page.url)} in its own window, with its own icon`);
     if (/^(reset|fix|clear) (this )?(site|website)( data)?$|^sign out of this site$/.test(q)) add('reset-site', 'Reset this site', `Sign out of ${hostOf(ctx.page.url)} and clear what it saved`);
     m = q.match(/^find (.+?) on (this |the )?page$/);

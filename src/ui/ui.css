@@ -682,3 +682,6 @@ body.compact #sidebar button[data-page].active::before { left: -5px; }
 
 .school-badge { align-self: center; padding: 3px 9px; border-radius: 999px; background: rgba(220, 193, 141, .14); color: var(--gold); font: 600 11px var(--font-body, system-ui); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .school-badge[hidden] { display: none; }
+
+#think-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#think-btn.on { color: var(--gold); }

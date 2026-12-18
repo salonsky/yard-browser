@@ -1,0 +1,23 @@
+body { margin: 0; padding: 0 18px 18px; font: 14px/1.5 var(--font-body, system-ui); color: var(--text, #F6F3EB); background: var(--bg, #0B0E16); }
+.t-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 16px 0 10px; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); position: sticky; top: 0; background: inherit; }
+.t-head b { display: block; font: 600 16px var(--font-display, inherit); color: var(--gold, #DCC18D); }
+.t-page { display: block; margin-top: 2px; color: var(--muted, #a9a39a); font-size: 12.5px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.t-x { border: 0; background: transparent; color: var(--muted, #a9a39a); font-size: 20px; cursor: pointer; padding: 0 4px; }
+.t-empty { color: var(--muted, #a9a39a); margin-top: 18px; }
+.q { margin-top: 16px; }
+.q h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; font: 600 14.5px var(--font-body, inherit); }
+.q h2 i { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 12px var(--font-body, inherit); font-style: normal; background: rgba(220,193,141,.14); color: var(--gold, #DCC18D); }
+.q ul { list-style: none; margin: 0; padding: 0 0 0 31px; }
+.q li { position: relative; margin: 4px 0; color: var(--text, #F6F3EB); }
+.q li::before { position: absolute; left: -18px; top: 0; }
+.q li.good::before { content: '✓'; color: #7cc48d; }
+.q li.warn::before { content: '!'; color: #e8968e; font-weight: 700; left: -15px; }
+.q li.ask::before { content: '?'; color: var(--gold, #DCC18D); font-weight: 700; left: -16px; }
+.q li.ask { color: var(--muted, #b9b2a5); }
+.q textarea { width: calc(100% - 31px); margin: 8px 0 0 31px; box-sizing: border-box; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line-strong, rgba(255,255,255,.14)); background: rgba(255,255,255,.03); color: inherit; font: 13.5px var(--font-body, inherit); resize: vertical; }
+.t-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0 31px; }
+.t-fine, .t-foot { color: var(--muted, #a9a39a); font-size: 12px; margin: 6px 0 0 31px; }
+.t-foot { margin: 22px 0 0; padding-top: 12px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+[hidden] { display: none !important; }
+#qs { margin: 0; padding: 0; max-width: none; }
+.t-head > div { min-width: 0; }

@@ -12,6 +12,7 @@ const { pathToFileURL } = require('url');
 const { Store } = require('./store');
 const siteapps = require('./siteapps');
 const school = require('./school');
+const think = require('./think');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
 const extensionsLib = require('./extensions');
@@ -137,6 +138,11 @@ let clientHints = null;
 let aiStore = null;
 let assistant = null; // { view, ready, queue: [] }
 let assistantOpen = false;
+// "Think it through": a panel beside an article with four questions to ask about it.
+let thinkView = null;
+let thinkOpen = false;
+let thinkUrl = '';
+const THINK_W = 360;
 let sideOpen = null; // which side app is in the right-hand panel
 // Yard Search: an overlay (blurred page + frame) and the engine's results
 // page shown inside it. A result opens full-size only when chosen.
@@ -423,6 +429,7 @@ function snapshot() {
     assistantOpen,
     bereanOpen: sideOpen === 'berean',
     sideOpen,
+    thinkOpen,
     workMode: workOn(),
     sideBadges: Object.fromEntries(Object.entries(sideViews).map(([k, v]) => [k, v.badge || 0])),
     searchOpen,
@@ -463,6 +470,7 @@ function push() {
   if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
     win.webContents.send('state', snapshot());
   }
+  if (thinkOpen) refreshThink();
   saveSessionSoon();
 }
 
@@ -695,9 +703,9 @@ function layout() {
   const x = full ? 0 : sidebarWidth() + Math.round(4 * uiScale());
   const y = full ? 0 : chromeHeight() + Math.round(2 * uiScale());
   // One right-hand panel at a time: the assistant or a side app.
-  const sideApp = !assistantOpen && sideOpen && sideViews[sideOpen] ? sideViews[sideOpen] : null;
-  const side = assistantOpen && assistant ? assistant.view : (sideApp ? sideApp.view : null);
-  const want = sideApp ? SIDE_APPS[sideOpen].width : ASSIST_W;
+  const sideApp = !assistantOpen && !thinkOpen && sideOpen && sideViews[sideOpen] ? sideViews[sideOpen] : null;
+  const side = assistantOpen && assistant ? assistant.view : (thinkOpen && thinkView ? thinkView : (sideApp ? sideApp.view : null));
+  const want = thinkOpen && !assistantOpen ? THINK_W : (sideApp ? SIDE_APPS[sideOpen].width : ASSIST_W);
   const panel = !full && side ? Math.min(Math.round(want * uiScale()), Math.max(0, w - x - 320)) : 0;
   // The page is a rounded card on Yard's frame, with a small gap around it.
   const gap = full ? 0 : Math.round(CARD_GAP * uiScale());
@@ -751,7 +759,7 @@ function layout() {
   };
   const key = JSON.stringify(stage);
   if (key !== lastStage && !win.webContents.isDestroyed()) { lastStage = key; win.webContents.send('stage', stage); }
-  for (const v of [assistant && assistant.view, ...Object.values(sideViews).map((sv) => sv.view)]) {
+  for (const v of [assistant && assistant.view, thinkView, ...Object.values(sideViews).map((sv) => sv.view)]) {
     if (!v) continue;
     if (panel && v === side) {
       v.setBounds({ x: w - panel - gap, y, width: panel, height: pageH });
@@ -1066,6 +1074,7 @@ function wire(tab) {
         { label: 'Reload', click: () => wc.reload() },
         ...(isWeb(wc.getURL()) ? [{ label: tab.translate && tab.translate.state === 'done' ? 'Show original' : 'Translate to English',
           click: () => (tab.translate && tab.translate.state === 'done' ? showOriginal(tab) : translatePage(tab)) }] : []),
+        ...(isWeb(wc.getURL()) ? [{ label: 'Think it through', click: () => { if (tab.id !== activeId) activateTab(tab.id); toggleThink(true); } }] : []),
       );
     }
     const extItems = exts && !tab.private ? exts.contextItems(wc, p) : [];
@@ -2605,6 +2614,7 @@ function runAction(action) {
     case 'page': if (actions.PAGES.some((p) => p.id === arg)) openPage(arg); break;
     case 'theme': if (arg === 'dark' || arg === 'light') setSetting('theme', arg); break;
     case 'reset-site': resetSite(); break;
+    case 'think': toggleThink(true); break;
     case 'install-app': installSiteApp(); break;
     case 'split':
       if (arg === 'end') endSideBySide();
@@ -2660,6 +2670,7 @@ function askSite(question) {
 function openAssistant(question) {
   const a = ensureAssistant();
   assistantOpen = true;
+  thinkOpen = false;
   sideOpen = null;
   layout();
   push();
@@ -3134,6 +3145,7 @@ function toggleSide(id) {
     ensureSide(id);
     sideOpen = id;
     assistantOpen = false;
+    if (thinkOpen) toggleThink(false);
   }
   layout();
   push();
@@ -3141,6 +3153,74 @@ function toggleSide(id) {
 }
 
 function toggleBerean() { toggleSide('berean'); }
+
+// ---- Think it through
+function ensureThink() {
+  if (thinkView) return thinkView;
+  thinkView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  thinkView.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#0B0E16' : '#F4F2EE');
+  thinkView.webContents.setWindowOpenHandler(({ url }) => { if (isWeb(url)) createTab(url); return { action: 'deny' }; });
+  thinkView.webContents.on('will-navigate', (e) => e.preventDefault());
+  thinkView.webContents.on('did-finish-load', () => { thinkView.webContents.send('settings', settingsPayload()); thinkUrl = ''; refreshThink(); });
+  thinkView.webContents.loadFile(path.join(__dirname, 'ui', 'think.html'));
+  return thinkView;
+}
+
+function toggleThink(force) {
+  const open = typeof force === 'boolean' ? force : !thinkOpen;
+  if (open) { ensureThink(); thinkOpen = true; assistantOpen = false; thinkUrl = ''; }
+  else thinkOpen = false;
+  if (!thinkOpen && thinkView && win) { try { win.contentView.removeChildView(thinkView); } catch (_) { /* not attached */ } }
+  layout();
+  push();
+  if (thinkOpen) refreshThink();
+}
+
+// Reads the active page (in its own isolated world, so the page can't interfere) and fills the panel.
+async function refreshThink() {
+  if (!thinkOpen || !thinkView || thinkView.webContents.isDestroyed()) return;
+  let t = activeTab();
+  // Comparing side by side: the panel stays on the article, not on the search beside it,
+  // until you go to some other tab.
+  if (thinkPinned && t) {
+    const art = tabs.find((x) => x.id === thinkTabId);
+    const fresh = Date.now() - thinkPinnedAt < 3000 && t.id > thinkTabId; // the search tab, just opened
+    if (art && (t.id === art.id || splitPartner(art.id) === t.id || fresh)) t = art;
+    else thinkPinned = false;
+  }
+  const url = t && isLive(t) ? t.view.webContents.getURL() : '';
+  if (url === thinkUrl) return;
+  thinkTabId = t ? t.id : null;
+  thinkUrl = url;
+  if (!isWeb(url) || privateLocked(t)) { thinkView.webContents.send('think:page', { empty: true }); return; }
+  let page = null;
+  try { page = await t.view.webContents.executeJavaScriptInIsolatedWorld(1999, [{ code: think.READ_PAGE }]); } catch (_) { page = null; }
+  if (thinkUrl !== url || !thinkView) return;
+  thinkLast = { url, ...think.review(page || { title: tabTitle(t) }, url) };
+  thinkView.webContents.send('think:page', thinkLast);
+}
+
+// "What do other sources say?": the search opens on the other side of Side by Side.
+function thinkSearch(kind) {
+  const t = activeTab();
+  if (!t || !isLive(t)) return;
+  const url = t.view.webContents.getURL();
+  const r = think.review({ headline: tabTitle(t) }, url);
+  const q = (thinkLast && thinkLast.url === url ? thinkLast.queries : r.queries) || null;
+  if (!q) return;
+  let engine = getSettings().searchEngine;
+  if (!SEARCH_ENGINES[engine] || SEARCH_ENGINES[engine].ai) engine = 'brave';
+  thinkTabId = t.id;
+  thinkPinned = true;
+  thinkPinnedAt = Date.now();
+  openOnOtherSide(t, searchUrl(kind === 'factcheck' ? q.factCheck : q.others, engine));
+  // Keep the article as the active side; the search opens beside it.
+  setTimeout(() => { if (tabs.some((x) => x.id === t.id) && activeId !== t.id) activateTab(t.id); }, 400);
+}
+let thinkLast = null;
+let thinkTabId = null;
+let thinkPinned = false;
+let thinkPinnedAt = 0;
 
 function toggleAssistant() {
   if (assistantOpen) {
@@ -3745,6 +3825,8 @@ function setupIpc() {
   handle('news:get', (force) => localNews(force === true));
   handle('news:pictures', () => newsPictures());
   handle('news:saved', () => savedNews());
+  handle('think:toggle', () => toggleThink());
+  handle('think:search', (kind) => thinkSearch(String(kind || '')));
   handle('school:get', () => (schoolPolicy ? { on: true, name: schoolPolicy.school, level: schoolPolicy.level, unlocked: schoolUnlocked, hasPin: !!schoolPolicy.teacherPin, file: schoolFile } : { on: false }));
   const schoolTries = { n: 0, until: 0 };
   handle('school:unlock', (pin) => {
@@ -4207,6 +4289,7 @@ function mainMenuItems() {
     { label: 'Reset this site…', click: () => resetSite() },
     { label: 'Install this site as an app…', click: () => installSiteApp() },
     { label: 'Copy link', click: () => { if (copyLink() && win) win.webContents.send('link:copied'); } },
+    { label: 'Think it through', click: () => toggleThink(true) },
     { label: 'Find on page…', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
     { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
     { label: 'Translate page to English', click: () => translatePage() },
