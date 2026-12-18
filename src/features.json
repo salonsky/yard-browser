@@ -1,8 +1,12 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.27.0", "date": "2026-12-18", "items": [
+      "School mode on Windows: a school makes its settings file at yardbrowser.com/school, and Yard follows it on every school computer: safe search, blocked sites, no private tabs, a Student Shelf, and Ask Yard only where the school allows it.",
+      "Teachers can unlock settings on one computer with the school's PIN. Nothing about students is sent anywhere."
+    ] },
     { "version": "0.26.0", "date": "2026-12-16", "items": [
       "Side by Side is easier to reach: a button next to the star, Ctrl+Shift+S, or pull a tab down onto the page.",
       "Right-click a link › Open link on the other side.",
@@ -119,6 +123,7 @@
         { "name": "Sites ask first", "what": "Camera, microphone and location are only used when you allow a site, and Yard remembers your answer.", "how": "A bar or box appears when a site asks.", "on": ["computer", "android"] },
         { "name": "Saved passwords", "what": "Yard offers to save a password when you sign in and fills it in next time, locked with your computer's own protection.", "how": "Settings › Saved passwords.", "on": ["computer"] },
         { "name": "Leave Chrome in a minute", "what": "Bring bookmarks, history and passwords over from Chrome, Edge or Brave, and export yours any time.", "how": "Menu › Import from Chrome.", "on": ["computer"] },
+        { "name": "School mode", "what": "For school computers: safe search, blocked adult and gambling sites, no private tabs, a Student Shelf starting with the Ministry of Education, and Ask Yard only where the school allows it. Nothing about students leaves the computer.", "how": "The school makes its settings file at yardbrowser.com/school and copies it to C:\\ProgramData\\Yard on each computer.", "on": ["computer"], "since": "0.27.0" },
         { "name": "Reset this site", "what": "When one site misbehaves, sign out of it and clear what it saved, without touching other sites.", "how": "Menu › Reset this site, or type \"reset this site\".", "on": ["computer"], "since": "0.25.0" },
         { "name": "Clear browsing data", "what": "Sign out of websites and clear cookies and cached files when a site misbehaves.", "how": "Settings › Clear browsing data.", "on": ["computer", "android"] },
         { "name": "Stays up to date", "what": "New versions install by themselves on the computer, and through Google Play on Android.", "how": "Automatic.", "on": ["computer", "android"] }

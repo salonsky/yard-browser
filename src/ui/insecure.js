@@ -8,7 +8,21 @@ let host = url;
 try { host = new URL(url).host; } catch (_) { /* keep text */ }
 $('host').textContent = host;
 
-if (kind === 'work') {
+if (kind && kind.startsWith('school-')) {
+  const why = kind.slice(7);
+  document.documentElement.classList.add('work');
+  document.title = 'Blocked by your school';
+  $('title').textContent = why === 'notallowed' ? 'This site isn’t on your school’s list' : 'Your school has blocked this site';
+  $('text').textContent = {
+    adult: 'This site is for adults only, so it is blocked on school computers.',
+    gambling: 'Gambling sites are blocked on school computers.',
+    school: 'Your school has chosen to block this site on its computers.',
+    notallowed: 'On this computer, only the sites your school has chosen will open.',
+  }[why] || 'Your school has blocked this site.';
+  $('fine').textContent = 'If you need it for schoolwork, ask your teacher.';
+  $('back').textContent = 'Go back';
+  $('go').hidden = true;
+} else if (kind === 'work') {
   document.documentElement.classList.add('work');
   document.title = 'Not a work site';
   $('title').textContent = 'Work mode is on';

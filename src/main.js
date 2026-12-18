@@ -11,6 +11,7 @@ const sessionCookies = require('./sessionCookies');
 const { pathToFileURL } = require('url');
 const { Store } = require('./store');
 const siteapps = require('./siteapps');
+const school = require('./school');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
 const extensionsLib = require('./extensions');
@@ -177,6 +178,30 @@ let workStore = null; // { on, salt, hash, sites }
 let shortcutStore = null;
 const workTries = { n: 0, until: 0 };
 const workOn = () => !!(workStore && workStore.data.on);
+
+// ---- School mode (see school.js): the school's rules, read once at start
+// from a file students can't change. A teacher's PIN unlocks the settings on
+// this computer until Yard closes; the safety rules stay on either way.
+let schoolPolicy = null;
+let schoolUnlocked = false;
+let schoolFile = '';
+const schoolLocked = () => !!schoolPolicy && !schoolUnlocked;
+function loadSchoolPolicy() {
+  const paths = [...school.policyPaths(process.platform, process.execPath, process.env)];
+  if (process.env.YARD_SCHOOL_FILE) paths.unshift(process.env.YARD_SCHOOL_FILE); // for testing
+  for (const p of paths) {
+    try {
+      const pol = school.parse(fs.readFileSync(p, 'utf8'));
+      if (pol) { schoolPolicy = pol; schoolFile = p; return; }
+    } catch (_) { /* no file there */ }
+  }
+}
+// The school's settings that students can't change.
+const SCHOOL_LOCKED = new Set([
+  'settings:set', 'data:clear', 'history:remove', 'history:clear', 'ext:remove', 'ext:store',
+  'ai:set', 'ai:key', 'ai:key-remove', 'tab:private', 'privatelock:set', 'privatelock:off',
+  'work:start', 'work:stop', 'import:browser', 'import:passwords-file', 'data:export',
+]);
 let sessionLocked = false; // set while the window closes, so the saved tabs stay
 let sessionTimer = null;
 const threats = new ThreatList();
@@ -248,6 +273,7 @@ function settingsPayload() {
   return {
     values: { ...getSettings(), askWith: validSetting('askWith', settingsStore.data.askWith) ? settingsStore.data.askWith : (aiReady() ? 'key' : 'auto') },
     hasAiKey: aiReady(),
+    school: schoolPolicy ? { name: schoolPolicy.school, level: schoolPolicy.level, shelf: schoolPolicy.shelf, unlocked: schoolUnlocked, hasPin: !!schoolPolicy.teacherPin } : null,
     dark: nativeTheme.shouldUseDarkColors,
     calm: !!getSettings().reduceMotion,
     version: app.getVersion(),
@@ -384,6 +410,7 @@ function snapshot() {
   return {
     activeId,
     splitIds: split ? [split.a, split.b] : [],
+    school: schoolPolicy ? { name: schoolPolicy.school, unlocked: schoolUnlocked } : null,
     url,
     page: pageNameOf(rawUrl),
     chromeHeight: chromeHeightCss(),
@@ -1137,7 +1164,7 @@ function makeView(tab) {
 // opts.private: a private tab (nothing saved). opts.sleep: a tab that is
 // listed but not loaded until it is opened (used when restoring tabs).
 function createTab(url = NEWTAB_URL, activate = true, opts = {}) {
-  if (opts.private && workOn()) opts = { ...opts, private: false };
+  if (opts.private && (workOn() || (schoolPolicy && !schoolPolicy.privateTabs))) opts = { ...opts, private: false };
   const tab = { id: nextId++, view: null, favicon: '', private: !!opts.private, lastActive: Date.now() };
   if (tab.private) setupPrivateSession();
   tabs.push(tab);
@@ -2593,7 +2620,7 @@ function runAction(action) {
     case 'find': openFind(); if (arg && t && isLive(t)) { setTimeout(() => findQuery(arg, 'next'), 60); } break;
     case 'zoom': zoom(arg === 'in' ? 1 : arg === 'out' ? -1 : 0); break;
     case 'reopen': reopenClosedTab(); break;
-    case 'private': if (!workOn()) createTab(NEWTAB_URL, true, { private: true }); break;
+    case 'private': if (!workOn() && !(schoolPolicy && !schoolPolicy.privateTabs)) createTab(NEWTAB_URL, true, { private: true }); break;
     case 'new-tab': createTab(NEWTAB_URL, true); break;
     case 'download': openDownload(arg); break;
     case 'download-show': { const d = findDownload(arg); if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path); break; }
@@ -2609,6 +2636,7 @@ function runAction(action) {
       if (!arg.trim()) break;
       // No AI key: Smart Ask opens Claude, ChatGPT or Perplexity with the question.
       { const site = askSite(arg.trim());
+        if (site === '') break; // School mode with Ask Yard off
         if (site) createTab(searchUrl(arg.trim(), site), true);
         else openSearch(arg, undefined, { ask: true }); }
       break;
@@ -2621,6 +2649,8 @@ function runAction(action) {
 // Ask Yard: the site to open for this question, or null to answer inside Yard with the user's own AI key.
 // Someone who added a key and never chose keeps answers inside Yard.
 function askSite(question) {
+  // School mode: only the AI sites the school allows, never the owner's own key; '' = off.
+  if (schoolPolicy) return school.askSite(schoolPolicy, smartAsk.route(question).engine) || '';
   const raw = settingsStore.data.askWith;
   const choice = validSetting('askWith', raw) ? raw : (aiReady() ? 'key' : 'auto');
   if (choice === 'key') return aiReady() ? null : smartAsk.route(question).engine;
@@ -3199,7 +3229,7 @@ function localSuggestions(text, filterId) {
 
   // Ask Yard: questions, longer phrases, or "/ask ...".
   const ask = pre && pre.kind === 'ask' ? words : (!pre && !found.some((x) => x.strong) && (instant.isQuestion(words) || words.split(/\s+/).length >= 4) && !(typedRow && typedRow.type === 'url') ? words : '');
-  const askRow = ask ? { type: 'ask', group: 'ask', title: ask, value: ask, fill: typed, action: `ask:${ask}`, sub: (() => { const site = askSite(ask); return site ? `Opens in ${SEARCH_ENGINES[site].name}` : ''; })() } : null;
+  const askRow = ask && askSite(ask) !== '' ? { type: 'ask', group: 'ask', title: ask, value: ask, fill: typed, action: `ask:${ask}`, sub: (() => { const site = askSite(ask); return site ? `Opens in ${SEARCH_ENGINES[site].name}` : ''; })() } : null;
   if (askRow && pre) out.push(askRow);
 
   if (!pre || pre.kind === 'ask') {
@@ -3674,6 +3704,7 @@ function handle(channel, fn) {
   ipcMain.handle(channel, (e, ...args) => {
     if (!trusted(e)) return null;
     if (WORK_LOCKED.has(channel) && workOn()) return null;
+    if (SCHOOL_LOCKED.has(channel) && schoolLocked()) return null;
     return fn(...args);
   });
 }
@@ -3714,6 +3745,23 @@ function setupIpc() {
   handle('news:get', (force) => localNews(force === true));
   handle('news:pictures', () => newsPictures());
   handle('news:saved', () => savedNews());
+  handle('school:get', () => (schoolPolicy ? { on: true, name: schoolPolicy.school, level: schoolPolicy.level, unlocked: schoolUnlocked, hasPin: !!schoolPolicy.teacherPin, file: schoolFile } : { on: false }));
+  const schoolTries = { n: 0, until: 0 };
+  handle('school:unlock', (pin) => {
+    if (!schoolPolicy) return { ok: false };
+    if (!schoolPolicy.teacherPin) return { ok: false, error: 'This school file has no teacher PIN, so settings stay locked.' };
+    if (Date.now() < schoolTries.until) return { ok: false, error: 'Too many tries. Wait a minute.' };
+    if (!school.checkTeacherPin(String(pin || ''), schoolPolicy.teacherPin)) {
+      schoolTries.n += 1;
+      if (schoolTries.n >= 5) { schoolTries.n = 0; schoolTries.until = Date.now() + 60 * 1000; }
+      return { ok: false, error: 'That PIN is not right.' };
+    }
+    schoolTries.n = 0;
+    schoolUnlocked = true;
+    push(); broadcastSettings();
+    return { ok: true };
+  });
+  handle('school:lock', () => { schoolUnlocked = false; push(); broadcastSettings(); return { ok: true }; });
   handle('work:get', () => ({ on: workOn(), sites: workStore.data.sites.slice(), suggested: suggestedWorkSites() }));
   handle('work:start', (pin, sites) => {
     if (workOn()) return { ok: false, error: 'Work mode is already on.' };
@@ -4299,6 +4347,10 @@ function hardenSession(ses = session.defaultSession) {
   // engine itself once the window has loaded.
   ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, callback) => {
     const headers = details.requestHeaders;
+    // School mode: YouTube's Restricted Mode, the way Google tells schools to turn it on.
+    if (schoolPolicy && schoolPolicy.safeSearch && /^https:\/\/([a-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|googleapis\.com\/youtube|youtubei\.googleapis\.com)/i.test(details.url)) {
+      headers['YouTube-Restrict'] = schoolPolicy.level === 'primary' ? 'Strict' : 'Moderate';
+    }
     if (clientHints && !Object.keys(headers).some((k) => k.toLowerCase() === 'sec-ch-ua')) {
       headers['sec-ch-ua'] = clientHints.ua;
       headers['sec-ch-ua-mobile'] = '?0';
@@ -4316,6 +4368,17 @@ function hardenSession(ses = session.defaultSession) {
       const wc = details.webContents || (details.webContentsId && require('electron').webContents.fromId(details.webContentsId));
       if (wc && !wc.isDestroyed()) showInsecurePage(wc, up.insecure, 'nohttps');
       return;
+    }
+    if (details.resourceType === 'mainFrame' && schoolPolicy && isWeb(details.url)) {
+      const why = school.blockedReason(details.url, schoolPolicy);
+      if (why) {
+        callback({ cancel: true });
+        const wc = details.webContents || (details.webContentsId && require('electron').webContents.fromId(details.webContentsId));
+        if (wc && !wc.isDestroyed()) showInsecurePage(wc, details.url, `school-${why}`);
+        return;
+      }
+      const safe = schoolPolicy.safeSearch ? school.safeSearchUrl(details.url) : null;
+      if (safe) { callback({ redirectURL: safe }); return; }
     }
     if (details.resourceType === 'mainFrame' && workOn() && isWeb(details.url) && !work.allowed(details.url, workStore.data.sites)) {
       callback({ cancel: true });
@@ -4517,6 +4580,7 @@ app.whenReady().then(async () => {
   addressStore = new Store(path.join(dir, 'addresses.json'), []);
   favStore = new Store(path.join(dir, 'favicons.json'), {});
   workStore = new Store(path.join(dir, 'workmode.json'), { on: false, salt: '', hash: '', sites: [] });
+  loadSchoolPolicy();
   privateLockStore = new Store(path.join(dir, 'privatelock.json'), { salt: '', hash: '' });
   splitPairsStore = new Store(path.join(dir, 'splitpairs.json'), []);
   shortcutStore = new Store(path.join(dir, 'shortcuts.json'), []);
@@ -4550,7 +4614,8 @@ app.whenReady().then(async () => {
     tabOf: (wc) => tabs.find((t) => t.view && t.view.webContents === wc),
     activateTab: (id) => activateTab(id),
     closeTab: (id) => closeTab(id),
-    blocked: () => (workOn() ? 'Work mode is on. The owner can add extensions after turning it off in Settings.' : ''),
+    blocked: () => (workOn() ? 'Work mode is on. The owner can add extensions after turning it off in Settings.'
+      : (schoolPolicy && !schoolPolicy.extensions && !schoolUnlocked ? 'This computer is managed by your school, which doesn’t allow extensions.' : '')),
   });
   applySecureDns();
   setupDownloads();

@@ -156,3 +156,6 @@ main { flex: 1 0 auto; display: flex; flex-direction: column; align-items: cente
 
 /* A slim scrollbar that suits the dusk picture. */
 html { scrollbar-width: thin; scrollbar-color: rgba(246, 243, 235, 0.22) transparent; }
+
+.shelf-title { margin: 30px 0 -6px; text-align: center; color: rgba(217, 183, 124, .85); font: 600 12px var(--font-body); letter-spacing: .08em; text-transform: uppercase; }
+.shelf-title[hidden] { display: none; }

@@ -679,3 +679,6 @@ body.compact #sidebar button[data-page].active::before { left: -5px; }
 #split-btn.on { color: var(--gold); }
 #split-bar.rows { cursor: row-resize; }
 #split-bar.rows span { width: 44px; height: 4px; }
+
+.school-badge { align-self: center; padding: 3px 9px; border-radius: 999px; background: rgba(220, 193, 141, .14); color: var(--gold); font: 600 11px var(--font-body, system-ui); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.school-badge[hidden] { display: none; }

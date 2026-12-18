@@ -105,8 +105,29 @@ $('work-off').addEventListener('submit', async (e) => {
   $('work-off-pin').value = '';
   $('work-off-msg').textContent = r && r.ok ? '' : ((r && r.error) || 'Couldn’t turn off work mode.');
   if (r && r.ok) loadWork();
+
 });
 loadWork();
+// ---- School mode: the school's banner, and the teacher PIN to unlock settings here.
+async function loadSchool() {
+  const s = await window.yard.getSchool().catch(() => null);
+  $('school-lock').hidden = !(s && s.on);
+  if (!s || !s.on) return;
+  $('school-title').textContent = `Managed by ${s.name}`;
+  $('school-unlock').hidden = !!s.unlocked || !s.hasPin;
+  $('school-relock').hidden = !s.unlocked;
+  document.body.classList.toggle('school-locked', !s.unlocked);
+}
+$('school-unlock').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = await window.yard.unlockSchool($('school-pin').value);
+  $('school-pin').value = '';
+  $('school-msg').textContent = r && r.ok ? '' : ((r && r.error) || 'That PIN is not right.');
+  loadSchool();
+});
+$('school-lock-btn').addEventListener('click', async () => { await window.yard.lockSchool(); loadSchool(); });
+loadSchool();
+
 
 // ---- Lock private tabs with a PIN
 async function loadPrivateLock() {

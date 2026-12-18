@@ -223,3 +223,6 @@ body.locked main > .empty, body.locked main > ul, body.locked main > .list { dis
 .private-lock #msg { min-height: 1.2em; color: #E8968E; }
 .private-lock .warn-page { margin: 0 auto; text-align: center; }
 .private-lock .actions-row { justify-content: center; }
+
+/* School mode: settings are shown but can't be changed until a teacher unlocks them. */
+body.school-locked main > :not(#school-lock):not(header):not(.sub) { opacity: .55; pointer-events: none; }

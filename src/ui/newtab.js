@@ -48,6 +48,24 @@ async function loadWeather(city) {
   $('place').hidden = false;
 }
 
+// ---- School mode: the Student Shelf takes the place of the business shortcuts.
+function showShelf(s) {
+  const nav = $('tiles');
+  nav.textContent = '';
+  for (const l of s.shelf || []) {
+    const a = document.createElement('a');
+    a.href = l.url;
+    const span = document.createElement('span');
+    span.textContent = (l.name.trim()[0] || '•').toUpperCase();
+    a.append(span, document.createTextNode(l.name));
+    nav.appendChild(a);
+  }
+  $('shelf-title').textContent = `${s.name} · Student Shelf`;
+  $('shelf-title').hidden = false;
+  $('money').hidden = true;
+  $('split-tip').hidden = true;
+}
+
 // ---- settings: search engine and weather
 function apply(payload) {
   if (!payload) return;
@@ -56,7 +74,8 @@ function apply(payload) {
   $('search').action = engine.url;
   $('q').placeholder = `Search ${engine.name.replace(/ \(AI answers\)$/, '')} or enter a website`;
 
-  $('welcome').hidden = !!values.importOffered;
+  $('welcome').hidden = !!values.importOffered || !!payload.school;
+  if (payload.school) showShelf(payload.school);
   if (!$('welcome').hidden) $('split-tip').hidden = true; // one tip at a time
   searchWindowOn = values.searchWindow !== false;
   const c = options.country;

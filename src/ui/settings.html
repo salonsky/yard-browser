@@ -13,6 +13,21 @@
     <header><h1>Settings</h1></header>
     <p class="sub">Changes are saved as soon as you make them.</p>
 
+    <section id="school-lock" class="card work-lock" hidden>
+      <div class="lock-row">
+        <svg viewBox="0 0 24 24"><path d="M3 9l9-5 9 5-9 5z"/><path d="M7 11.5V16c0 1.5 2.2 3 5 3s5-1.5 5-3v-4.5"/></svg>
+        <div>
+          <div class="label" id="school-title">School mode</div>
+          <div class="hint" id="school-hint">This computer is managed by your school. Safe search, blocked sites and these settings are set by the school.</div>
+        </div>
+      </div>
+      <form id="school-unlock" class="pin-row">
+        <input id="school-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="Teacher PIN" aria-label="Teacher PIN">
+        <button class="btn primary" type="submit">Unlock settings</button>
+        <span id="school-msg" class="hint"></span>
+      </form>
+      <div id="school-relock" class="pin-row" hidden><button class="btn" id="school-lock-btn" type="button">Lock settings again</button><span class="hint">Settings are unlocked on this computer until Yard closes. The safety rules stay on.</span></div>
+    </section>
     <section id="work-lock" class="card work-lock" hidden>
       <div class="lock-row">
         <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yard for schools · Yard Browser</title>
+  <meta name="description" content="Make your school's Yard settings file: safe search, blocked sites, no private tabs and a Student Shelf. Free, no account.">
+  <meta name="theme-color" content="#0B0E16">
+  <link rel="icon" href="/img/favicon.png">
+  <link rel="preload" href="/fonts/Manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Yard home"><img src="/img/mark.svg" alt="" width="30" height="30"><span>yard<i>.</i></span></a>
+    <nav aria-label="Main">
+      <a href="/#features">Features</a>
+      <a href="/#ask">Smart Ask</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/#install">Install</a>
+      <a href="/#faq">Questions</a>
+    </nav>
+    <a class="btn btn-gold btn-sm" href="/download">Download</a>
+  </header>
+
+  <main class="promise school">
+    <section class="section">
+      <p class="eyebrow">Yard for schools</p>
+      <h2>Safe browsing for every school computer.</h2>
+      <p class="lead">Choose your school's rules once on this page. Yard follows them on every school computer: safe search, blocked sites, no private tabs and a Student Shelf of your school's links. Free, with no account, and nothing about students is ever sent anywhere.</p>
+      <p class="note">This page runs only in your browser. Your answers are not sent to Yard or anyone else.</p>
+    </section>
+
+    <section class="section prose">
+      <form id="maker" class="maker" autocomplete="off">
+        <h3>1. Your school</h3>
+        <label>School name <input id="name" required maxlength="60" placeholder="e.g. Arima North Secondary"></label>
+        <fieldset><legend>Students are</legend>
+          <label class="opt"><input type="radio" name="level" value="primary"> Primary: only the sites on your list open, and Ask Yard is off</label>
+          <label class="opt"><input type="radio" name="level" value="secondary" checked> Secondary: blocked sites stay closed, the rest of the web is open</label>
+        </fieldset>
+
+        <h3>2. Safety</h3>
+        <label class="opt"><input type="checkbox" id="safe" checked> Safe search on Google, Bing, Brave, DuckDuckGo and Yahoo, and YouTube's Restricted Mode</label>
+        <label class="opt"><input type="checkbox" id="adult" checked> Block adult sites</label>
+        <label class="opt"><input type="checkbox" id="gambling" checked> Block gambling sites</label>
+        <label>More sites to block (one per line) <textarea id="blocked" rows="3" placeholder="tiktok.com"></textarea></label>
+        <label id="allowed-wrap">Sites students may open (one per line) <span class="hint">Primary only. Your Student Shelf links always open.</span><textarea id="allowed" rows="4" placeholder="khanacademy.org&#10;classroom.google.com"></textarea></label>
+        <p class="hint">Private tabs and extensions are always off for students.</p>
+
+        <h3>3. Ask Yard (AI)</h3>
+        <div id="ai-wrap">
+          <label class="opt"><input type="checkbox" id="ai"> Let students use Ask Yard</label>
+          <div id="ai-sites" class="sub-opts">
+            <label class="opt"><input type="checkbox" value="chatgpt"> ChatGPT <span class="hint">check OpenAI's age rules for students</span></label>
+            <label class="opt"><input type="checkbox" value="perplexity"> Perplexity <span class="hint">check Perplexity's age rules for students</span></label>
+            <label class="opt"><input type="checkbox" value="claude"> Claude <span class="hint">check Anthropic's age rules: Claude's own app is for adults</span></label>
+          </div>
+          <p class="hint">Only switch on services your students are old enough for under each company's own terms.</p>
+        </div>
+        <p id="ai-primary" class="hint" hidden>Ask Yard is always off for primary students.</p>
+
+        <h3>4. Student Shelf</h3>
+        <p class="hint">Shown on every new tab. The Ministry of Education site is always first.</p>
+        <div id="links"></div>
+        <button type="button" class="btn btn-ghost btn-sm" id="add-link">Add a link</button>
+
+        <h3>5. Teacher PIN</h3>
+        <label>Choose a PIN (4 to 8 digits) <input id="pin" type="password" inputmode="numeric" maxlength="8" pattern="\d{4,8}" placeholder="Teachers use it to unlock settings on one computer"></label>
+        <p class="hint">Without a PIN, the settings can only be changed by replacing the file.</p>
+
+        <button class="btn btn-gold" type="submit">Download yard-school.json</button>
+        <p id="msg" class="hint" role="status"></p>
+      </form>
+    </section>
+
+    <section class="section prose">
+      <h3>Put it on your school computers</h3>
+      <ol>
+        <li>Install Yard from <a href="/download">yardbrowser.com/download</a>.</li>
+        <li>Copy <b>yard-school.json</b> into <b>C:\ProgramData\Yard\</b> (make the Yard folder if it isn't there). Students can't change files there.</li>
+        <li>Open Yard. A gold <b>School</b> badge shows in the address bar, and the Student Shelf is on the new tab page.</li>
+      </ol>
+      <p>To change the rules, make a new file here and copy it over the old one. Yard reads it each time it starts.</p>
+      <h3>What Yard never does</h3>
+      <p>Yard doesn't watch students' screens, keep reports or send history anywhere. History stays on the computer it was made on, where a teacher can look at it.</p>
+    </section>
+  </main>
+
+  <script src="/school.js" defer></script>
+  <footer class="site-footer">
+    <p class="tag">Browse beyond.</p>
+    <p>Made in Arima, Trinidad and Tobago · <a href="/privacy">Privacy promise</a> · <a href="/school">For schools</a> · <a href="https://github.com/salonsky/yard-browser">Source code</a> (free software, <a href="https://github.com/salonsky/yard-browser/blob/main/LICENSE">GPL-3.0</a>) · <a href="https://github.com/salonsky/yard-browser/releases">All versions</a></p>
+  </footer>
+</body>
+</html>

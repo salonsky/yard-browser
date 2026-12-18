@@ -235,6 +235,9 @@ function render() {
   star.classList.toggle('on', !!state.bookmarked);
   star.disabled = !state.url;
   $('copy-link').disabled = !state.url;
+  const sb = $('school-badge');
+  sb.hidden = !state.school;
+  if (state.school) sb.title = `Managed by ${state.school.name}${state.school.unlocked ? ' (settings unlocked by a teacher)' : ''}`;
   $('split-btn').classList.toggle('on', (state.splitIds || []).includes(state.activeId));
   $('zoom').hidden = !state.url;
   $('zoom-pct').textContent = `${state.zoom || 100}%`;
