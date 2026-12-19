@@ -13,6 +13,7 @@ const { Store } = require('./store');
 const siteapps = require('./siteapps');
 const school = require('./school');
 const think = require('./think');
+const googleSignin = require('./googleSignin');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
 const extensionsLib = require('./extensions');
@@ -4430,6 +4431,13 @@ function hardenSession(ses = session.defaultSession) {
   // engine itself once the window has loaded.
   ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, callback) => {
     const headers = details.requestHeaders;
+    // Google sign-in: present as Firefox there, the one browser family Google accepts from Yard's engine.
+    if (googleSignin.isGoogleSignIn(details.url)) {
+      for (const k of Object.keys(headers)) if (/^(user-agent|sec-ch-ua.*)$/i.test(k)) delete headers[k];
+      headers['User-Agent'] = googleSignin.firefoxUA(process.platform);
+      callback({ requestHeaders: headers });
+      return;
+    }
     // School mode: YouTube's Restricted Mode, the way Google tells schools to turn it on.
     if (schoolPolicy && schoolPolicy.safeSearch && /^https:\/\/([a-z0-9-]+\.)*(youtube\.com|youtube-nocookie\.com|googleapis\.com\/youtube|youtubei\.googleapis\.com)/i.test(details.url)) {
       headers['YouTube-Restrict'] = schoolPolicy.level === 'primary' ? 'Strict' : 'Moderate';
@@ -4614,6 +4622,15 @@ function createWindow(opts = {}) {
 
 app.on('web-contents-created', (_e, contents) => {
   contents.on('will-attach-webview', (e) => e.preventDefault());
+  // Google sign-in pages (tabs, app windows and "Sign in with Google" pop-ups alike):
+  // the page's own scripts see Firefox too, so the check matches the request.
+  const fitUA = (url, isMainFrame) => {
+    if (isMainFrame === false || contents.isDestroyed()) return;
+    const want = googleSignin.isGoogleSignIn(url) ? googleSignin.firefoxUA(process.platform) : app.userAgentFallback;
+    if (contents.getUserAgent() !== want) contents.setUserAgent(want);
+  };
+  contents.on('did-start-navigation', (e) => fitUA(e.url, e.isMainFrame));
+  contents.on('did-redirect-navigation', (e) => fitUA(e.url, e.isMainFrame));
 });
 
 app.on('second-instance', (_e, argv) => {
