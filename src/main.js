@@ -1161,6 +1161,14 @@ function makeView(tab) {
     },
   });
   tab.view = view;
+  // A page that crashes loads again once by itself, instead of staying blank.
+  view.webContents.on('render-process-gone', (_e, d) => {
+    if (!d || d.reason === 'clean-exit') return;
+    const now = Date.now();
+    if (tab.crashAt && now - tab.crashAt < 30000) return; // crashed again straight away: leave it for the reader
+    tab.crashAt = now;
+    setTimeout(() => { try { if (!view.webContents.isDestroyed()) view.webContents.reload(); } catch (_) { /* closed */ } }, 300);
+  });
   // Side by Side: clicking into the other page makes it the active tab.
   view.webContents.on('focus', () => {
     if (inSplit(tab.id) && activeId !== tab.id) { activeId = tab.id; tab.lastActive = Date.now(); layout(); push(); }
@@ -4624,13 +4632,19 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('will-attach-webview', (e) => e.preventDefault());
   // Google sign-in pages (tabs, app windows and "Sign in with Google" pop-ups alike):
   // the page's own scripts see Firefox too, so the check matches the request.
-  const fitUA = (url, isMainFrame) => {
-    if (isMainFrame === false || contents.isDestroyed()) return;
-    const want = googleSignin.isGoogleSignIn(url) ? googleSignin.firefoxUA(process.platform) : app.userAgentFallback;
-    if (contents.getUserAgent() !== want) contents.setUserAgent(want);
+  // Never switch in the middle of a redirect (Google's sign-in hands you back to
+  // Gmail with one): only switch to Firefox there, switch back on the next fresh
+  // page, and always after the current event has finished.
+  const fitUA = (url, toFirefoxOnly) => {
+    const google = googleSignin.isGoogleSignIn(url);
+    if (toFirefoxOnly && !google) return;
+    const want = google ? googleSignin.firefoxUA(process.platform) : app.userAgentFallback;
+    setImmediate(() => {
+      try { if (!contents.isDestroyed() && contents.getUserAgent() !== want) contents.setUserAgent(want); } catch (_) { /* closing */ }
+    });
   };
-  contents.on('did-start-navigation', (e) => fitUA(e.url, e.isMainFrame));
-  contents.on('did-redirect-navigation', (e) => fitUA(e.url, e.isMainFrame));
+  contents.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) fitUA(e.url, false); });
+  contents.on('did-redirect-navigation', (e) => { if (e.isMainFrame) fitUA(e.url, true); });
 });
 
 app.on('second-instance', (_e, argv) => {

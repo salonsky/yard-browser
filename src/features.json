@@ -1,8 +1,12 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.28.1",
+  "version": "0.28.2",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.28.2", "date": "2026-12-19", "items": [
+      "Fixed a crash right after signing in to Google.",
+      "If a page ever crashes, Yard loads it again by itself."
+    ] },
     { "version": "0.28.1", "date": "2026-12-19", "items": [
       "Signing in to Google (Gmail, YouTube, Drive and \"Sign in with Google\" buttons) works again, instead of \"This browser or app may not be secure\"."
     ] },
