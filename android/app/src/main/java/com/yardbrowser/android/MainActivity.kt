@@ -1296,6 +1296,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         sheet.item(R.drawable.ic_send, "Shortcuts") { Panels(this).shortcuts() }
         sheet.item(R.drawable.ic_spark, "What Yard can do") { newTab(false, true, url = "https://yardbrowser.com/features") }
         if (page) {
+            sheet.item(R.drawable.ic_camera, "Screenshot") { Screenshot.take(this, t) }
             sheet.item(R.drawable.ic_desktop, if (t.desktop) "Mobile site" else "Desktop site", t.desktop) { toggleDesktop(t) }
             sheet.item(R.drawable.ic_home, "Add to Home screen") { addShortcut(t) }
         } else {

@@ -2,7 +2,7 @@
 
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, Menu, clipboard, nativeTheme, shell,
-  safeStorage, dialog, desktopCapturer, net, nativeImage, screen,
+  safeStorage, dialog, desktopCapturer, net, nativeImage, screen, ClipboardItem,
 } = require('electron');
 const os = require('os');
 const fs = require('fs');
@@ -13,6 +13,7 @@ const { Store } = require('./store');
 const siteapps = require('./siteapps');
 const school = require('./school');
 const think = require('./think');
+const shot = require('./shot');
 const googleSignin = require('./googleSignin');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
@@ -773,6 +774,7 @@ function layout() {
   if (searchOpen) layoutSearch();
   if (suggestShown && suggestView) win.contentView.addChildView(suggestView);
   if (splitShield) win.contentView.addChildView(splitShield); // the divider drag stays on top
+  if (shotView) { shotView.setBounds({ x: 0, y: 0, width: w, height: h }); win.contentView.addChildView(shotView); }
 }
 
 // -------------------------------------------------------------- history
@@ -1075,6 +1077,7 @@ function wire(tab) {
         { label: 'Reload', click: () => wc.reload() },
         ...(isWeb(wc.getURL()) ? [{ label: tab.translate && tab.translate.state === 'done' ? 'Show original' : 'Translate to English',
           click: () => (tab.translate && tab.translate.state === 'done' ? showOriginal(tab) : translatePage(tab)) }] : []),
+        { label: 'Take a screenshot', click: () => { if (tab.id !== activeId) activateTab(tab.id); openScreenshot('visible'); } },
         ...(isWeb(wc.getURL()) ? [{ label: 'Think it through', click: () => { if (tab.id !== activeId) activateTab(tab.id); toggleThink(true); } }] : []),
       );
     }
@@ -1949,6 +1952,119 @@ function copyLink() {
   return true;
 }
 
+// ---- Screenshots: the visible part, the whole page, or an area you drag over,
+// then mark it up, copy it or save it. Only the page itself is captured, never
+// Yard's own toolbar. A private tab behind its PIN can't be captured.
+let shotView = null;
+let shotData = null;
+
+async function captureVisible(wc) {
+  const img = await wc.capturePage();
+  if (img.isEmpty()) throw new Error('empty');
+  return { png: img.toPNG(), cut: false };
+}
+
+// The whole page, taller than the screen, in one picture (Chromium's own capture).
+async function captureFull(wc) {
+  const dbg = wc.debugger;
+  let mine = false;
+  if (!dbg.isAttached()) { dbg.attach('1.3'); mine = true; }
+  try {
+    const m = await dbg.sendCommand('Page.getLayoutMetrics');
+    const size = m.cssContentSize || m.contentSize;
+    const dpr = await wc.executeJavaScript('window.devicePixelRatio', true).catch(() => 1);
+    const clip = shot.fullClip(size, dpr);
+    const r = await dbg.sendCommand('Page.captureScreenshot', {
+      format: 'png', captureBeyondViewport: true, fromSurface: true,
+      clip: { x: 0, y: 0, width: clip.width, height: clip.height, scale: clip.scale },
+    });
+    return { png: Buffer.from(r.data, 'base64'), cut: clip.cut };
+  } finally {
+    if (mine) { try { dbg.detach(); } catch (_) { /* gone */ } }
+  }
+}
+
+async function captureShot(mode) {
+  const tab = activeTab();
+  if (!tab || !isLive(tab)) return { error: 'There is no page to capture.' };
+  if (privateLocked(tab)) return { error: 'Unlock this private tab first.' };
+  const wc = tab.view.webContents;
+  let r = null;
+  try {
+    r = mode === 'full' ? await captureFull(wc) : await captureVisible(wc);
+  } catch (_) {
+    // The whole page couldn't be captured (for example with DevTools open): fall back.
+    try { r = await captureVisible(wc); if (mode === 'full') r.fellBack = true; } catch (__) { return { error: 'Yard couldn’t capture this page.' }; }
+  }
+  return { ...r, mode, title: tabTitle(tab), url: wc.getURL() };
+}
+
+async function openScreenshot(mode = 'visible') {
+  if (!win) return;
+  if (!['visible', 'full', 'area'].includes(mode)) mode = 'visible';
+  closeSearch(false);
+  const r = await captureShot(mode);
+  if (r.error) { dialog.showMessageBox(win, { type: 'info', message: r.error, buttons: ['OK'] }); return; }
+  shotData = r;
+  if (!shotView) {
+    shotView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    shotView.setBackgroundColor('#00000000');
+    shotView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    shotView.webContents.on('will-navigate', (e) => e.preventDefault());
+    shotView.webContents.loadURL(UI_BASE + 'shot.html').catch(() => {});
+  } else {
+    shotView.webContents.send('shot:new');
+  }
+  layout();
+  shotView.webContents.focus();
+}
+
+function closeScreenshot() {
+  if (!shotView) return;
+  const v = shotView;
+  shotView = null;
+  shotData = null;
+  try { win.contentView.removeChildView(v); } catch (_) { /* not attached */ }
+  try { v.webContents.close(); } catch (_) { /* closed */ }
+  const t = activeTab();
+  if (t && isLive(t)) t.view.webContents.focus();
+}
+
+function shotPayload() {
+  if (!shotData) return null;
+  return {
+    src: `data:image/png;base64,${shotData.png.toString('base64')}`,
+    mode: shotData.mode, title: shotData.title, cut: !!shotData.cut, fellBack: !!shotData.fellBack,
+    dark: nativeTheme.shouldUseDarkColors,
+  };
+}
+
+function shotImage(bytes) {
+  if (!bytes || typeof bytes.byteLength !== 'number' || bytes.byteLength > 400 * 1024 * 1024) return null;
+  const img = nativeImage.createFromBuffer(Buffer.from(bytes));
+  return img.isEmpty() ? null : img;
+}
+
+async function saveScreenshot(bytes) {
+  const img = shotImage(bytes);
+  if (!img || !win) return '';
+  let dir = app.getPath('downloads');
+  try { dir = app.getPath('pictures'); } catch (_) { /* no Pictures folder */ }
+  const last = settingsStore.data.shotFolder;
+  if (last && fs.existsSync(last)) dir = last;
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Save screenshot',
+    defaultPath: path.join(dir, shot.fileName(shotData ? shotData.title : '')),
+    filters: [{ name: 'PNG picture', extensions: ['png'] }, { name: 'JPEG picture (smaller)', extensions: ['jpg', 'jpeg'] }],
+  });
+  if (r.canceled || !r.filePath) return '';
+  const jpg = /\.jpe?g$/i.test(r.filePath);
+  fs.writeFileSync(r.filePath, jpg ? img.toJPEG(90) : img.toPNG());
+  settingsStore.data.shotFolder = path.dirname(r.filePath);
+  settingsStore.save();
+  return r.filePath;
+}
+
 function toggleBookmark() {
   const tab = activeTab();
   if (!tab) return;
@@ -2624,6 +2740,7 @@ function runAction(action) {
     case 'theme': if (arg === 'dark' || arg === 'light') setSetting('theme', arg); break;
     case 'reset-site': resetSite(); break;
     case 'think': toggleThink(true); break;
+    case 'shot': setTimeout(() => openScreenshot(arg), 120); break;
     case 'install-app': installSiteApp(); break;
     case 'split':
       if (arg === 'end') endSideBySide();
@@ -4158,6 +4275,28 @@ function setupIpc() {
 
   handle('bookmark:toggle', () => toggleBookmark());
   handle('page:copyLink', () => copyLink());
+  handle('shot:open', (mode) => { openScreenshot(String(mode || 'visible')); });
+  handle('shot:get', () => shotPayload());
+  handle('shot:retake', async (mode) => {
+    if (!shotView) return null;
+    const r = await captureShot(['visible', 'full', 'area'].includes(mode) ? mode : 'visible');
+    if (r.error) return { error: r.error };
+    shotData = r;
+    return shotPayload();
+  });
+  handle('shot:copy', async (bytes) => {
+    const img = shotImage(bytes);
+    if (!img) return false;
+    try {
+      // Electron 45 has the web-style clipboard; older ones had writeImage.
+      if (typeof clipboard.writeImage === 'function') clipboard.writeImage(img);
+      else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+      return true;
+    } catch (_) { return false; }
+  });
+  handle('shot:save', (bytes) => saveScreenshot(bytes));
+  handle('shot:show', (file) => { if (typeof file === 'string' && /\.(png|jpe?g)$/i.test(file) && fs.existsSync(file)) shell.showItemInFolder(file); });
+  handle('shot:close', () => closeScreenshot());
   handle('split:dragStart', () => startSplitDrag());
   // The layer may be zoomed like Yard's own pages: turn its CSS pixels into window pixels.
   handle('split:drag', (x, y) => {
@@ -4298,6 +4437,7 @@ function mainMenuItems() {
     { label: 'Reset this site…', click: () => resetSite() },
     { label: 'Install this site as an app…', click: () => installSiteApp() },
     { label: 'Copy link', click: () => { if (copyLink() && win) win.webContents.send('link:copied'); } },
+    { label: 'Screenshot…', accelerator: 'CmdOrCtrl+Shift+X', click: () => openScreenshot('visible') },
     { label: 'Think it through', click: () => toggleThink(true) },
     { label: 'Find on page…', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
     { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
@@ -4363,6 +4503,7 @@ function buildMenu() {
         { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
         { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
         { label: 'Side by Side', accelerator: 'CmdOrCtrl+Shift+S', click: () => toggleSideBySide() },
+        { label: 'Screenshot', accelerator: 'CmdOrCtrl+Shift+X', click: () => openScreenshot('visible') },
         { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
         { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
         { type: 'separator' },

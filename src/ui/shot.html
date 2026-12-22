@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:">
+  <title>Screenshot</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="shot.css">
+</head>
+<body>
+  <div id="bar" class="bar" role="toolbar" aria-label="Screenshot">
+    <div class="seg" role="radiogroup" aria-label="What to capture">
+      <button data-mode="visible" role="radio" title="The part of the page you can see">Visible part</button>
+      <button data-mode="full" role="radio" title="The whole page, top to bottom">Whole page</button>
+      <button data-mode="area" role="radio" title="Drag over the part you want">Select area</button>
+    </div>
+    <span class="sep"></span>
+    <div class="tools" role="radiogroup" aria-label="Mark it up">
+      <button data-tool="crop" title="Crop: drag over the part to keep (C)" aria-label="Crop">
+        <svg viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg></button>
+      <button data-tool="arrow" title="Arrow (A)" aria-label="Arrow">
+        <svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M9 5h10v10"/></svg></button>
+      <button data-tool="box" title="Box (B)" aria-label="Box">
+        <svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"/></svg></button>
+      <button data-tool="pen" title="Pen (P)" aria-label="Pen">
+        <svg viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/><path d="M13.5 6.5l4 4"/></svg></button>
+      <button data-tool="mark" title="Highlight (H)" aria-label="Highlight">
+        <svg viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M8 16l-2-2 9-9 4 4-9 9z"/></svg></button>
+      <button data-tool="text" title="Text (T)" aria-label="Text">
+        <svg viewBox="0 0 24 24"><path d="M5 6V5h14v1M12 5v14M9 19h6"/></svg></button>
+      <button data-tool="hide" title="Hide: blur out names, numbers or anything private (X)" aria-label="Hide private details">
+        <svg viewBox="0 0 24 24"><rect x="4" y="7" width="4" height="4"/><rect x="12" y="7" width="4" height="4"/><rect x="8" y="11" width="4" height="4"/><rect x="16" y="11" width="4" height="4"/><rect x="4" y="15" width="4" height="2"/></svg></button>
+    </div>
+    <div class="colours" role="radiogroup" aria-label="Colour">
+      <button data-colour="#E5484D" title="Red" aria-label="Red"></button>
+      <button data-colour="#F5C542" title="Yellow" aria-label="Yellow"></button>
+      <button data-colour="#30A46C" title="Green" aria-label="Green"></button>
+      <button data-colour="#3E7BFA" title="Blue" aria-label="Blue"></button>
+      <button data-colour="#111111" title="Black" aria-label="Black"></button>
+      <button data-colour="#FFFFFF" title="White" aria-label="White"></button>
+    </div>
+    <button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo">
+      <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+    <span class="sep"></span>
+    <button id="copy" class="btn primary" title="Copy, then paste it anywhere (Ctrl+C)">Copy</button>
+    <button id="save" class="btn" title="Save as a picture (Ctrl+S)">Save</button>
+    <button id="close" class="icon" title="Close (Esc)" aria-label="Close">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <p id="hint" class="hint" aria-live="polite"></p>
+  <main id="stage" class="stage">
+    <div id="wrap" class="wrap">
+      <canvas id="base"></canvas>
+      <canvas id="over"></canvas>
+    </div>
+  </main>
+  <div id="toast" class="toast" role="status" hidden><span id="toast-text"></span><button id="toast-btn" hidden></button></div>
+  <script src="shot.js"></script>
+</body>
+</html>

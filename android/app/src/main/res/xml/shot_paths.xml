@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screenshots waiting to be shared: kept in Yard's own cache, deleted after a day. -->
+<paths>
+    <cache-path name="shots" path="shots/" />
+</paths>

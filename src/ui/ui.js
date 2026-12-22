@@ -235,6 +235,7 @@ function render() {
   star.classList.toggle('on', !!state.bookmarked);
   star.disabled = !state.url;
   $('copy-link').disabled = !state.url;
+  $('shot-btn').disabled = !state.url;
   $('think-btn').classList.toggle('on', !!state.thinkOpen);
   $('think-btn').disabled = !state.url;
   const sb = $('school-badge');
@@ -355,6 +356,7 @@ function showCopied() {
 $('copy-link').addEventListener('click', async () => { if (await window.yard.copyLink()) showCopied(); });
 
 $('think-btn').addEventListener('click', () => window.yard.thinkToggle());
+$('shot-btn').addEventListener('click', () => window.yard.shotOpen('visible'));
 
 // Side by Side button: click opens the choices; the menu also ends or adjusts it.
 $('split-btn').addEventListener('click', () => {
