@@ -52,7 +52,6 @@ android {
         release {
             // R8 shrinks and obfuscates the code; Google Play asks for this.
             isMinifyEnabled = true
-            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfigs.findByName("upload")?.let { signingConfig = it }
         }
