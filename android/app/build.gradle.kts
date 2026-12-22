@@ -50,8 +50,20 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinks and obfuscates the code; Google Play asks for this.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfigs.findByName("upload")?.let { signingConfig = it }
+        }
+        // The test build on the emulator and the android-test release: the same
+        // optimised code as Google Play gets, signed with the shared test key.
+        create("slim") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
         debug {
             applicationIdSuffix = ".test"

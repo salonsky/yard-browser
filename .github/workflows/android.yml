@@ -67,7 +67,7 @@ jobs:
           YARD_KEY_ALIAS: ${{ secrets.YARD_KEY_ALIAS }}
           YARD_KEY_PASSWORD: ${{ secrets.YARD_KEY_PASSWORD }}
         run: |
-          TASKS="assembleDebug"
+          TASKS="assembleSlim"
           if [ -n "$YARD_KEYSTORE_FILE" ]; then TASKS="$TASKS bundleRelease"; fi
           ARGS="--no-daemon --stacktrace $TASKS -PgeckoVersion=${{ steps.gecko.outputs.version }} -PbuildNumber=$((1000 + ${{ github.run_number }}))"
           # Maven Central sometimes says "too many requests"; wait and try again.
@@ -83,13 +83,16 @@ jobs:
         run: |
           mkdir -p out
           V=$(node -p "require('./package.json').version")
-          cp android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk "out/Yard-Android-test-arm64.apk"
-          cp android/app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk "out/Yard-Android-test-arm32.apk"
-          cp android/app/build/outputs/apk/debug/app-x86_64-debug.apk "out/Yard-Android-test-x86_64.apk"
+          cp android/app/build/outputs/apk/slim/app-arm64-v8a-slim.apk "out/Yard-Android-test-arm64.apk"
+          cp android/app/build/outputs/apk/slim/app-armeabi-v7a-slim.apk "out/Yard-Android-test-arm32.apk"
+          cp android/app/build/outputs/apk/slim/app-x86_64-slim.apk "out/Yard-Android-test-x86_64.apk"
           if [ -f android/app/build/outputs/bundle/release/app-release.aab ]; then
             cp android/app/build/outputs/bundle/release/app-release.aab "out/Yard-Android-$V-$((1000 + ${{ github.run_number }})).aab"
           fi
           ls -la out
+          # How much of the code was renamed (Google Play wants at least 25%).
+          M=$(ls android/app/build/outputs/mapping/release/mapping.txt android/app/build/outputs/mapping/slim/mapping.txt 2>/dev/null | head -1)
+          grep -E '^[^ #].* -> .*:$' "$M" | awk '{n++; gsub(/:$/,"",$3); if ($1!=$3) r++} END {printf "Classes: %d, renamed: %d (%.0f%%)\n", n, r, 100*r/n}'
 
       - uses: actions/upload-artifact@v7
         with:

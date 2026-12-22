@@ -68,6 +68,16 @@ adb shell input keyevent 66
 sleep 15
 shot 06-website
 
+# Menu › Screenshot saves a picture with the phone's other screenshots.
+tap "Menu"
+sleep 3
+shot 06b-website-menu
+tap "Screenshot" || { adb shell input swipe 540 2000 540 1200 300; sleep 2; tap "Screenshot"; }
+sleep 3
+shot 06c-screenshot-saved
+adb shell ls -la /sdcard/Pictures/Screenshots > shots/screenshot-files.txt 2>&1
+sleep 5
+
 # The Y on a page shows that page's actions.
 tap "Yard Search"
 sleep 3
@@ -172,3 +182,7 @@ adb shell pidof $PKG > shots/pid.txt || echo "Yard is not running (it may have c
 echo "--- running? ---"; cat shots/pid.txt
 echo "--- crashes ---"; cat shots/crashes.txt
 echo "--- not responding ---"; cat shots/anr.txt
+echo "--- screenshot ---"; cat shots/screenshot-files.txt
+# A crash or a missing screenshot fails the build.
+if grep -A3 "FATAL EXCEPTION" /tmp/logcat.txt | grep -q "Process: $PKG"; then echo "Yard crashed"; exit 1; fi
+grep -q "Yard screenshot" shots/screenshot-files.txt || { echo "Menu > Screenshot saved nothing"; exit 1; }
