@@ -76,3 +76,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-radius: 12px; padding: 10px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 .toast button { border: 0; background: var(--accent-soft); color: var(--accent); padding: 5px 10px; border-radius: 7px; font-weight: 600; }
+
+body.busy .stage { opacity: 0.55; transition: opacity 0.15s; }
+body.busy { cursor: progress; }

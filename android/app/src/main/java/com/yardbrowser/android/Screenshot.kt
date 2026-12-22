@@ -6,7 +6,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
-import android.widget.ImageView
 import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
@@ -15,7 +14,8 @@ import java.util.Locale
 
 /**
  * Yard screenshots on Android: a picture of the page (never Yard's own bars),
- * then share it to WhatsApp and other apps, or save it to Photos.
+ * saved straight away with the phone's other screenshots (Pictures › Screenshots),
+ * with Share in the message for WhatsApp and other apps.
  * Private tabs can't be captured, the same as Android's own screenshots.
  */
 object Screenshot {
@@ -27,7 +27,7 @@ object Screenshot {
         runCatching {
             act.gecko.capturePixels().accept({ b: Bitmap? ->
                 if (b == null || b.width == 0) act.notify("Yard couldn't capture this page.")
-                else show(act, t, b)
+                else quick(act, b)
             }, { _ -> act.notify("Yard couldn't capture this page.") })
         }.onFailure { act.notify("Yard couldn't capture this page.") }
     }
@@ -35,25 +35,14 @@ object Screenshot {
     private fun fileName(): String =
         "Yard screenshot " + SimpleDateFormat("yyyy-MM-dd 'at' HH.mm.ss", Locale.US).format(Date()) + ".png"
 
-    private fun show(act: MainActivity, t: Tab, b: Bitmap) {
-        val dm = act.resources.displayMetrics
-        val preview = ImageView(act).apply {
-            adjustViewBounds = true
-            maxHeight = (dm.heightPixels * 0.55).toInt()
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setImageBitmap(b)
-            val pad = (12 * dm.density).toInt()
-            setPadding(pad, pad, pad, 0)
-            contentDescription = "Screenshot of ${t.title.ifBlank { t.url }}"
-        }
+    /** One tap: saved with the phone's other screenshots, with Share in the message. */
+    private fun quick(act: MainActivity, b: Bitmap) {
         val name = fileName()
-        act.dialog()
-            .setTitle("Screenshot")
-            .setView(preview)
-            .setPositiveButton("Share") { _, _ -> share(act, b, name) }
-            .setNeutralButton("Save to Photos") { _, _ -> save(act, b, name) }
-            .setNegativeButton("Close", null)
-            .show()
+        if (Build.VERSION.SDK_INT < 29) { share(act, b, name); return }
+        save(act, b, name) { ok ->
+            if (ok) act.notify("Screenshot saved", "Share") { share(act, b, name) }
+            else share(act, b, name)
+        }
     }
 
     private fun share(act: MainActivity, b: Bitmap, name: String) {
@@ -76,21 +65,21 @@ object Screenshot {
         }
     }
 
-    private fun save(act: MainActivity, b: Bitmap, name: String) {
+    private fun save(act: MainActivity, b: Bitmap, name: String, done: (Boolean) -> Unit) {
         if (Build.VERSION.SDK_INT < 29) { share(act, b, name); return }
         Io.bg.execute {
             val ok = runCatching {
                 val cv = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Yard")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Screenshots")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
                 val uri = act.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)!!
                 act.contentResolver.openOutputStream(uri)!!.use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 act.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
             }.isSuccess
-            Net.ui { act.notify(if (ok) "Saved to Photos (Pictures › Yard)" else "Yard couldn't save that picture.") }
+            Net.ui { done(ok) }
         }
     }
 }

@@ -17,11 +17,11 @@ function fullClip(size, scale = 1) {
   return { x: 0, y: 0, width, height, scale: s, cut: height < h };
 }
 
-// "Yard screenshot 2026-12-21 at 21.50 - Republic Bank.png": letters, digits,
+// "Yard screenshot 2026-12-21 at 21.50.07 - Republic Bank.png": letters, digits,
 // spaces and . _ - only, so it saves the same on every computer.
 function fileName(title, now = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
-  const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} at ${p(now.getHours())}.${p(now.getMinutes())}`;
+  const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} at ${p(now.getHours())}.${p(now.getMinutes())}.${p(now.getSeconds())}`;
   const clean = String(title || '')
     .normalize('NFKC')
     .replace(/[^\p{L}\p{N} ._-]+/gu, ' ')

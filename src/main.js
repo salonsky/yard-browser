@@ -775,6 +775,12 @@ function layout() {
   if (suggestShown && suggestView) win.contentView.addChildView(suggestView);
   if (splitShield) win.contentView.addChildView(splitShield); // the divider drag stays on top
   if (shotView) { shotView.setBounds({ x: 0, y: 0, width: w, height: h }); win.contentView.addChildView(shotView); }
+  if (shotToastShown && shotToast) {
+    const tw = Math.min(Math.round(480 * s), w - 24);
+    const th = Math.round(84 * s);
+    shotToast.setBounds({ x: Math.round((w - tw) / 2), y: h - th - Math.round(18 * s), width: tw, height: th });
+    win.contentView.addChildView(shotToast);
+  }
 }
 
 // -------------------------------------------------------------- history
@@ -1077,7 +1083,8 @@ function wire(tab) {
         { label: 'Reload', click: () => wc.reload() },
         ...(isWeb(wc.getURL()) ? [{ label: tab.translate && tab.translate.state === 'done' ? 'Show original' : 'Translate to English',
           click: () => (tab.translate && tab.translate.state === 'done' ? showOriginal(tab) : translatePage(tab)) }] : []),
-        { label: 'Take a screenshot', click: () => { if (tab.id !== activeId) activateTab(tab.id); openScreenshot('visible'); } },
+        { label: 'Take a screenshot', click: () => { if (tab.id !== activeId) activateTab(tab.id); quickShot(); } },
+        { label: 'Screenshot and mark up…', click: () => { if (tab.id !== activeId) activateTab(tab.id); openScreenshot('visible'); } },
         ...(isWeb(wc.getURL()) ? [{ label: 'Think it through', click: () => { if (tab.id !== activeId) activateTab(tab.id); toggleThink(true); } }] : []),
       );
     }
@@ -1999,13 +2006,94 @@ async function captureShot(mode) {
   return { ...r, mode, title: tabTitle(tab), url: wc.getURL() };
 }
 
-async function openScreenshot(mode = 'visible') {
+// The folder Windows itself saves screenshots to, so Yard's sit beside them.
+function shotsDir() {
+  let dir;
+  try { dir = path.join(app.getPath('pictures'), 'Screenshots'); } catch (_) { dir = app.getPath('downloads'); }
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (_) { dir = app.getPath('downloads'); }
+  return dir;
+}
+
+function writeShot(png, title, file) {
+  let target = file && fs.existsSync(path.dirname(file)) ? file : path.join(shotsDir(), shot.fileName(title));
+  if (!file) for (let n = 2; fs.existsSync(target) && n < 100; n++) target = target.replace(/( \(\d+\))?\.png$/, ` (${n}).png`);
+  fs.writeFileSync(target, png);
+  return target;
+}
+
+// ---- the small note after a screenshot: "Saved to Screenshots and copied", Edit, Show in folder.
+// It also does the copying, because a Yard page copies pictures more reliably than the main process.
+let shotToast = null;
+let shotToastShown = false;
+let shotToastData = null;
+let shotToastTimer = null;
+let lastShot = null; // { png, title, url, file } of the newest screenshot, for Edit
+
+function ensureShotToast() {
+  if (shotToast) return shotToast;
+  shotToast = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  shotToast.setBackgroundColor('#00000000');
+  shotToast.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  shotToast.webContents.on('will-navigate', (e) => e.preventDefault());
+  shotToast.webContents.loadURL(UI_BASE + 'shot-toast.html').catch(() => {});
+  return shotToast;
+}
+
+function showShotToast(data) {
+  if (!win) return;
+  data = { ...data, dark: nativeTheme.shouldUseDarkColors };
+  ensureShotToast();
+  shotToastData = data;
+  shotToastShown = true;
+  layout();
+  const send = () => {
+    if (!shotToast || shotToast.webContents.isDestroyed()) return;
+    shotToast.webContents.focus();
+    shotToast.webContents.send('shottoast:show', data);
+  };
+  if (shotToast.webContents.isLoading()) shotToast.webContents.once('did-finish-load', send); else send();
+  clearTimeout(shotToastTimer);
+  shotToastTimer = setTimeout(hideShotToast, 7000);
+}
+
+function hideShotToast() {
+  clearTimeout(shotToastTimer);
+  if (!shotToastShown) return;
+  shotToastShown = false;
+  shotToastData = null;
+  if (shotToast && win) { try { win.contentView.removeChildView(shotToast); } catch (_) { /* not attached */ } }
+}
+
+function focusPage() {
+  const t = activeTab();
+  if (t && isLive(t) && !shotView) t.view.webContents.focus();
+}
+
+// One click: capture what you can see, save it to Pictures › Screenshots, and copy it.
+async function quickShot() {
+  if (!win) return;
+  closeSearch(false);
+  const r = await captureShot('visible');
+  if (r.error) { dialog.showMessageBox(win, { type: 'info', message: r.error, buttons: ['OK'] }); return; }
+  let file = '';
+  try { file = writeShot(r.png, r.title); } catch (_) { file = ''; }
+  lastShot = { png: r.png, title: r.title, url: r.url, file };
+  showShotToast({ src: `data:image/png;base64,${r.png.toString('base64')}`, file, copy: true, saved: !!file });
+}
+
+// The editor: pick visible part, whole page or an area, mark it up, then Save and copy.
+async function openScreenshot(mode = 'visible', fromLast = false) {
   if (!win) return;
   if (!['visible', 'full', 'area'].includes(mode)) mode = 'visible';
   closeSearch(false);
-  const r = await captureShot(mode);
-  if (r.error) { dialog.showMessageBox(win, { type: 'info', message: r.error, buttons: ['OK'] }); return; }
-  shotData = r;
+  hideShotToast();
+  if (fromLast && lastShot) {
+    shotData = { png: lastShot.png, mode: 'visible', title: lastShot.title, url: lastShot.url, file: lastShot.file, cache: { visible: { png: lastShot.png } } };
+  } else {
+    const r = await captureShot(mode === 'area' ? 'visible' : mode);
+    if (r.error) { dialog.showMessageBox(win, { type: 'info', message: r.error, buttons: ['OK'] }); return; }
+    shotData = { ...r, mode, cache: { [mode === 'area' ? 'visible' : mode]: { png: r.png, cut: r.cut, fellBack: r.fellBack } } };
+  }
   if (!shotView) {
     shotView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     shotView.setBackgroundColor('#00000000');
@@ -2019,6 +2107,23 @@ async function openScreenshot(mode = 'visible') {
   shotView.webContents.focus();
 }
 
+// Switching between Visible part, Whole page and Select area: each picture is
+// taken once and kept while the editor is open, so going back is instant.
+async function retakeShot(mode) {
+  if (!shotView || !shotData) return null;
+  if (!['visible', 'full', 'area'].includes(mode)) mode = 'visible';
+  const key = mode === 'area' ? 'visible' : mode;
+  let c = shotData.cache && shotData.cache[key];
+  if (!c) {
+    const r = await captureShot(key);
+    if (r.error) return { error: r.error };
+    c = { png: r.png, cut: r.cut, fellBack: r.fellBack };
+    shotData.cache = { ...(shotData.cache || {}), [key]: c };
+  }
+  shotData = { ...shotData, png: c.png, cut: c.cut, fellBack: c.fellBack, mode };
+  return shotPayload();
+}
+
 function closeScreenshot() {
   if (!shotView) return;
   const v = shotView;
@@ -2026,8 +2131,7 @@ function closeScreenshot() {
   shotData = null;
   try { win.contentView.removeChildView(v); } catch (_) { /* not attached */ }
   try { v.webContents.close(); } catch (_) { /* closed */ }
-  const t = activeTab();
-  if (t && isLive(t)) t.view.webContents.focus();
+  focusPage();
 }
 
 function shotPayload() {
@@ -2035,7 +2139,7 @@ function shotPayload() {
   return {
     src: `data:image/png;base64,${shotData.png.toString('base64')}`,
     mode: shotData.mode, title: shotData.title, cut: !!shotData.cut, fellBack: !!shotData.fellBack,
-    dark: nativeTheme.shouldUseDarkColors,
+    editing: !!shotData.file, dark: nativeTheme.shouldUseDarkColors,
   };
 }
 
@@ -2045,24 +2149,29 @@ function shotImage(bytes) {
   return img.isEmpty() ? null : img;
 }
 
-async function saveScreenshot(bytes) {
+// "Save and copy" in the editor: the editor has already copied it; save it
+// (over the quick screenshot it came from, if any), close, and say so.
+function finishScreenshot(bytes, copied) {
   const img = shotImage(bytes);
-  if (!img || !win) return '';
-  let dir = app.getPath('downloads');
-  try { dir = app.getPath('pictures'); } catch (_) { /* no Pictures folder */ }
-  const last = settingsStore.data.shotFolder;
-  if (last && fs.existsSync(last)) dir = last;
-  const r = await dialog.showSaveDialog(win, {
-    title: 'Save screenshot',
-    defaultPath: path.join(dir, shot.fileName(shotData ? shotData.title : '')),
-    filters: [{ name: 'PNG picture', extensions: ['png'] }, { name: 'JPEG picture (smaller)', extensions: ['jpg', 'jpeg'] }],
-  });
-  if (r.canceled || !r.filePath) return '';
-  const jpg = /\.jpe?g$/i.test(r.filePath);
-  fs.writeFileSync(r.filePath, jpg ? img.toJPEG(90) : img.toPNG());
-  settingsStore.data.shotFolder = path.dirname(r.filePath);
-  settingsStore.save();
-  return r.filePath;
+  if (!img) return '';
+  const png = img.toPNG();
+  const title = shotData ? shotData.title : '';
+  let file = '';
+  try { file = writeShot(png, title, shotData && shotData.file); } catch (_) { file = ''; }
+  lastShot = { png, title, url: shotData ? shotData.url : '', file };
+  closeScreenshot();
+  showShotToast({ src: `data:image/png;base64,${png.toString('base64')}`, file, copy: !copied, copied: !!copied, saved: !!file });
+  return file;
+}
+
+async function copyShotHere(bytes) {
+  const img = shotImage(bytes);
+  if (!img) return false;
+  try {
+    if (typeof clipboard.writeImage === 'function') clipboard.writeImage(img);
+    else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+    return true;
+  } catch (_) { return false; }
 }
 
 function toggleBookmark() {
@@ -2740,7 +2849,7 @@ function runAction(action) {
     case 'theme': if (arg === 'dark' || arg === 'light') setSetting('theme', arg); break;
     case 'reset-site': resetSite(); break;
     case 'think': toggleThink(true); break;
-    case 'shot': setTimeout(() => openScreenshot(arg), 120); break;
+    case 'shot': setTimeout(() => (arg === 'visible' ? quickShot() : openScreenshot(arg)), 120); break;
     case 'install-app': installSiteApp(); break;
     case 'split':
       if (arg === 'end') endSideBySide();
@@ -4275,28 +4384,22 @@ function setupIpc() {
 
   handle('bookmark:toggle', () => toggleBookmark());
   handle('page:copyLink', () => copyLink());
-  handle('shot:open', (mode) => { openScreenshot(String(mode || 'visible')); });
+  handle('shot:open', (mode) => { if (mode === 'quick') quickShot(); else openScreenshot(String(mode || 'visible')); });
   handle('shot:get', () => shotPayload());
-  handle('shot:retake', async (mode) => {
-    if (!shotView) return null;
-    const r = await captureShot(['visible', 'full', 'area'].includes(mode) ? mode : 'visible');
-    if (r.error) return { error: r.error };
-    shotData = r;
-    return shotPayload();
-  });
-  handle('shot:copy', async (bytes) => {
-    const img = shotImage(bytes);
-    if (!img) return false;
-    try {
-      // Electron 45 has the web-style clipboard; older ones had writeImage.
-      if (typeof clipboard.writeImage === 'function') clipboard.writeImage(img);
-      else await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
-      return true;
-    } catch (_) { return false; }
-  });
-  handle('shot:save', (bytes) => saveScreenshot(bytes));
+  handle('shot:retake', (mode) => retakeShot(String(mode || 'visible')));
+  handle('shot:copy', (bytes) => copyShotHere(bytes));
+  handle('shot:done', (bytes, copied) => finishScreenshot(bytes, !!copied));
   handle('shot:show', (file) => { if (typeof file === 'string' && /\.(png|jpe?g)$/i.test(file) && fs.existsSync(file)) shell.showItemInFolder(file); });
   handle('shot:close', () => closeScreenshot());
+  handle('shottoast:copied', async (ok) => {
+    // The note copied the picture; if it couldn't, try once more from here.
+    if (!ok && lastShot) await copyShotHere(lastShot.png);
+    focusPage();
+    return true;
+  });
+  handle('shottoast:edit', () => openScreenshot('visible', true));
+  handle('shottoast:hide', () => { hideShotToast(); focusPage(); });
+  handle('shottoast:hold', (on) => { clearTimeout(shotToastTimer); if (!on) shotToastTimer = setTimeout(hideShotToast, 3000); });
   handle('split:dragStart', () => startSplitDrag());
   // The layer may be zoomed like Yard's own pages: turn its CSS pixels into window pixels.
   handle('split:drag', (x, y) => {
@@ -4437,7 +4540,8 @@ function mainMenuItems() {
     { label: 'Reset this site…', click: () => resetSite() },
     { label: 'Install this site as an app…', click: () => installSiteApp() },
     { label: 'Copy link', click: () => { if (copyLink() && win) win.webContents.send('link:copied'); } },
-    { label: 'Screenshot…', accelerator: 'CmdOrCtrl+Shift+X', click: () => openScreenshot('visible') },
+    { label: 'Screenshot', accelerator: 'CmdOrCtrl+Shift+X', click: () => quickShot() },
+    { label: 'Screenshot and mark up…', click: () => openScreenshot('visible') },
     { label: 'Think it through', click: () => toggleThink(true) },
     { label: 'Find on page…', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
     { label: 'Print…', accelerator: 'CmdOrCtrl+P', click: () => printPage() },
@@ -4503,7 +4607,7 @@ function buildMenu() {
         { label: 'History', accelerator: 'CmdOrCtrl+H', click: () => openPage('history') },
         { label: 'Assistant', accelerator: 'CmdOrCtrl+Shift+A', click: () => toggleAssistant() },
         { label: 'Side by Side', accelerator: 'CmdOrCtrl+Shift+S', click: () => toggleSideBySide() },
-        { label: 'Screenshot', accelerator: 'CmdOrCtrl+Shift+X', click: () => openScreenshot('visible') },
+        { label: 'Screenshot', accelerator: 'CmdOrCtrl+Shift+X', click: () => quickShot() },
         { label: 'Bookmarks', accelerator: 'CmdOrCtrl+Shift+O', click: () => openPage('bookmarks') },
         { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => openPage('downloads') },
         { type: 'separator' },
@@ -4552,8 +4656,12 @@ function hardenSession(ses = session.defaultSession) {
   // Camera, microphone, location and notifications: ask once per site and
   // remember the answer. Only secure sites can ask. Everything else
   // (USB, serial, MIDI, reading the clipboard ...) stays blocked.
+  // Yard's own screenshot note copies the picture without a click inside it, which
+  // Chromium counts as the stronger clipboard permission. Only that note gets it.
+  const shotNote = (wc) => !!(wc && shotToast && wc === shotToast.webContents && isInternal(wc.getURL()));
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (allowed.has(permission)) { callback(true); return; }
+    if (permission === 'clipboard-read' && shotNote(wc)) { callback(true); return; }
     const tab = tabOf(wc);
     const origin = tab && secureOrigin(wc.getURL());
     // Screen sharing arrives as 'media' with no camera or microphone listed
@@ -4568,6 +4676,7 @@ function hardenSession(ses = session.defaultSession) {
   });
   ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
     if (allowed.has(permission)) return true;
+    if (permission === 'clipboard-read' && shotNote(wc)) return true;
     const kind = perms.kindForCheck(permission, details);
     const origin = secureOrigin(requestingOrigin);
     return !!(kind && origin && sitePerms.get(origin, kind) === 'allow');

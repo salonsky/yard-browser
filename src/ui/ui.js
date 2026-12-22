@@ -356,7 +356,9 @@ function showCopied() {
 $('copy-link').addEventListener('click', async () => { if (await window.yard.copyLink()) showCopied(); });
 
 $('think-btn').addEventListener('click', () => window.yard.thinkToggle());
-$('shot-btn').addEventListener('click', () => window.yard.shotOpen('visible'));
+$('shot-btn').addEventListener('click', () => window.yard.shotOpen('quick'));
+// Right-click the screenshot button to mark it up first.
+$('shot-btn').addEventListener('contextmenu', (e) => { e.preventDefault(); window.yard.shotOpen('visible'); });
 
 // Side by Side button: click opens the choices; the menu also ends or adjusts it.
 $('split-btn').addEventListener('click', () => {

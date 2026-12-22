@@ -20,7 +20,7 @@ let note = null;         // the text box being typed in
 let info = {};
 
 const HINTS = {
-  visible: 'Mark it up, then copy it or save it.',
+  visible: 'Mark it up, then Save and copy.',
   full: 'The whole page, top to bottom. Scroll to see all of it.',
   area: 'Drag over the part you want.',
 };
@@ -59,16 +59,25 @@ function setMode(m, fromLoad) {
   let hint = HINTS[m] || '';
   if (fromLoad && info.cut) hint = 'This page is very long, so this is the top part of it.';
   if (fromLoad && info.fellBack) hint = 'Yard couldn’t capture the whole page here, so this is the part you can see.';
+  if (fromLoad && info.editing && m === 'visible') hint = 'Mark it up, then Save and copy. It replaces the one you just saved.';
   $('hint').textContent = hint;
   setTool(m === 'area' ? 'crop' : (tool === 'crop' ? 'arrow' : tool));
 }
 
+let retaking = 0;
 async function retake(m) {
   if (note) commitNote();
   if (m === mode && history.length === 0 && m !== 'area') return;
+  // Show the choice straight away; the picture follows.
+  const was = mode;
+  const n = ++retaking;
+  for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === m);
+  if (m === 'full') $('hint').textContent = 'Capturing the whole page…';
+  document.body.classList.add('busy');
   const p = await window.yard.shotRetake(m);
-  if (!p) return;
-  if (p.error) { toast(p.error); return; }
+  if (n !== retaking) return;
+  document.body.classList.remove('busy');
+  if (!p || p.error) { if (p && p.error) toast(p.error); setMode(was); return; }
   load(p);
 }
 
@@ -276,7 +285,7 @@ function crop(r) {
   shapes = [];
   render();
   fit();
-  if (mode === 'area') $('hint').textContent = 'Got it. Mark it up, or copy or save it.';
+  if (mode === 'area') $('hint').textContent = 'Got it. Mark it up, then Save and copy.';
   setTool('arrow');
 }
 
@@ -393,40 +402,29 @@ async function bytes() {
 }
 
 let toastTimer = null;
-function toast(text, button, onClick) {
+function toast(text) {
   $('toast-text').textContent = text;
-  const b = $('toast-btn');
-  b.hidden = !button;
-  b.textContent = button || '';
-  b.onclick = onClick || null;
+  $('toast-btn').hidden = true;
   $('toast').hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, button ? 6000 : 3200);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3200);
 }
 
-async function copyHere() {
+// Save and copy: copy here (this page can put pictures on the clipboard),
+// then Yard saves it to Pictures › Screenshots and closes the editor.
+let finishing = false;
+async function done() {
+  if (!img || finishing) return;
+  finishing = true;
   if (note) commitNote();
   const blob = await new Promise((res) => base.toBlob(res, 'image/png'));
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-  return true;
+  let copied = false;
+  try { window.focus(); await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied = true; } catch (_) { copied = false; }
+  await window.yard.shotDone(new Uint8Array(await blob.arrayBuffer()), copied);
+  finishing = false;
 }
 
-async function copy() {
-  if (!img) return;
-  let ok = false;
-  try { window.focus(); ok = await copyHere(); } catch (_) { ok = false; }
-  if (!ok) ok = await window.yard.shotCopy(await bytes());
-  toast(ok ? 'Copied. Paste it into WhatsApp, an email or a document with Ctrl+V.' : 'Yard couldn’t copy that picture.');
-}
-
-async function save() {
-  if (!img) return;
-  const file = await window.yard.shotSave(await bytes());
-  if (file) toast('Saved.', 'Show in folder', () => window.yard.shotShow(file));
-}
-
-$('copy').addEventListener('click', copy);
-$('save').addEventListener('click', save);
+$('done').addEventListener('click', done);
 
 const KEYS = { c: 'crop', a: 'arrow', b: 'box', p: 'pen', h: 'mark', t: 'text', x: 'hide' };
 document.addEventListener('keydown', (e) => {
@@ -442,8 +440,7 @@ document.addEventListener('keydown', (e) => {
   const ctrl = e.ctrlKey || e.metaKey;
   if (e.key === 'Escape') { e.preventDefault(); window.yard.shotClose(); }
   else if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-  else if (ctrl && e.key.toLowerCase() === 'c') { e.preventDefault(); copy(); }
-  else if (ctrl && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+  else if ((ctrl && ['c', 's'].includes(e.key.toLowerCase())) || (e.key === 'Enter' && !ctrl)) { e.preventDefault(); done(); }
   else if (!ctrl && !e.altKey && KEYS[e.key.toLowerCase()]) setTool(KEYS[e.key.toLowerCase()]);
 });
 

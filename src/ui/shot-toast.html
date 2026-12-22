@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src data:">
+  <title>Screenshot saved</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="shot-toast.css">
+</head>
+<body>
+  <div id="card" class="card" role="status" aria-live="polite">
+    <img id="thumb" alt="">
+    <div class="words">
+      <b id="title">Saved and copied</b>
+      <span id="sub">Paste it anywhere with Ctrl+V</span>
+    </div>
+    <button id="edit" class="act" title="Add arrows, text or blur, or capture the whole page">Edit</button>
+    <button id="show" class="act" title="Open Pictures › Screenshots">Show</button>
+    <button id="close" class="x" title="Close" aria-label="Close">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <script src="shot-toast.js"></script>
+</body>
+</html>

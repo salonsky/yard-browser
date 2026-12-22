@@ -12,10 +12,10 @@ test('whole page: all of it, or the top when too tall', () => {
 });
 
 test('file names are safe and readable', () => {
-  const d = new Date(2026, 11, 21, 21, 5);
-  assert.strictEqual(shot.fileName('Republic Bank | Online Banking', d), 'Yard screenshot 2026-12-21 at 21.05 - Republic Bank Online Banking.png');
-  assert.strictEqual(shot.fileName('', d), 'Yard screenshot 2026-12-21 at 21.05.png');
-  assert.strictEqual(shot.fileName('Barber’s "best" cuts / prices?', d), 'Yard screenshot 2026-12-21 at 21.05 - Barber s best cuts prices.png');
+  const d = new Date(2026, 11, 21, 21, 5, 9);
+  assert.strictEqual(shot.fileName('Republic Bank | Online Banking', d), 'Yard screenshot 2026-12-21 at 21.05.09 - Republic Bank Online Banking.png');
+  assert.strictEqual(shot.fileName('', d), 'Yard screenshot 2026-12-21 at 21.05.09.png');
+  assert.strictEqual(shot.fileName('Barber’s "best" cuts / prices?', d), 'Yard screenshot 2026-12-21 at 21.05.09 - Barber s best cuts prices.png');
 });
 
 test('typed screenshot requests', () => {
