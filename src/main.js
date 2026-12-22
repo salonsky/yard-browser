@@ -1971,28 +1971,62 @@ async function captureVisible(wc) {
   return { png: img.toPNG(), cut: false };
 }
 
-// The whole page, taller than the screen, in one picture (Chromium's own capture).
+// Pictures of the same width, one under the other.
+function stackPictures(pngs) {
+  if (pngs.length === 1) return pngs[0];
+  const parts = pngs.map((b) => { const img = nativeImage.createFromBuffer(b); return { ...img.getSize(), data: img.toBitmap() }; });
+  const width = parts[0].width;
+  if (parts.some((q) => q.width !== width)) throw new Error('widths differ');
+  const height = parts.reduce((n, q) => n + q.height, 0);
+  return nativeImage.createFromBitmap(Buffer.concat(parts.map((q) => q.data)), { width, height }).toPNG();
+}
+
+// The whole page, taller than the screen, in one picture (see src/shot.js).
+const SHOT_WORLD = 1998;
 async function captureFull(wc) {
+  const inPage = (code) => wc.executeJavaScriptInIsolatedWorld(SHOT_WORLD, [{ code }]);
   const dbg = wc.debugger;
   let mine = false;
   if (!dbg.isAttached()) { dbg.attach('1.3'); mine = true; }
+  const take = async (clip, beyond) => Buffer.from((await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: beyond, fromSurface: true, clip })).data, 'base64');
   try {
+    const ready = await inPage(shot.PREPARE);
+    // Captures are measured in screen units, which grow with the page's zoom.
+    const zoomed = wc.getZoomFactor() || 1;
+    const density = (await inPage('window.devicePixelRatio')) / zoomed;
+    if (ready && ready.box) {
+      // The page scrolls inside a box: go down it a screen at a time.
+      const b = ready.box;
+      const max = Math.floor(shot.MAX_PIXELS_TALL / density / zoomed);
+      const pngs = [];
+      let done = 0;
+      let total = b.height;
+      while (done < Math.min(total, max)) {
+        const at = await inPage(shot.boxTo(done));
+        if (!at) break;
+        total = at.total;
+        const skip = Math.max(0, done - at.top); // the last screen overlaps the one before
+        const height = Math.min(b.height - skip, max - done);
+        if (height < 1) break;
+        pngs.push(await take({ x: b.x * zoomed, y: (b.y + skip) * zoomed, width: b.width * zoomed, height: height * zoomed, scale: 1 }, false));
+        done += height;
+      }
+      return { png: stackPictures(pngs), cut: done < total - 1, box: true };
+    }
     const m = await dbg.sendCommand('Page.getLayoutMetrics');
     const size = m.cssContentSize || m.contentSize;
-    const dpr = await wc.executeJavaScript('window.devicePixelRatio', true).catch(() => 1);
-    const clip = shot.fullClip(size, dpr);
-    const r = await dbg.sendCommand('Page.captureScreenshot', {
-      format: 'png', captureBeyondViewport: true, fromSurface: true,
-      clip: { x: 0, y: 0, width: clip.width, height: clip.height, scale: clip.scale },
-    });
-    return { png: Buffer.from(r.data, 'base64'), cut: clip.cut };
+    const plan = shot.fullPlan({ width: size.width * zoomed, height: size.height * zoomed }, density);
+    const pngs = [];
+    for (const t of plan.tiles) pngs.push(await take(t, true));
+    return { png: stackPictures(pngs), cut: plan.cut };
   } finally {
+    try { await inPage(shot.RESTORE); } catch (_) { /* page gone */ }
     if (mine) { try { dbg.detach(); } catch (_) { /* gone */ } }
   }
 }
 
-async function captureShot(mode) {
-  const tab = activeTab();
+async function captureShot(mode, tabId) {
+  const tab = tabId ? tabs.find((x) => x.id === tabId) : activeTab();
   if (!tab || !isLive(tab)) return { error: 'There is no page to capture.' };
   if (privateLocked(tab)) return { error: 'Unlock this private tab first.' };
   const wc = tab.view.webContents;
@@ -2000,10 +2034,11 @@ async function captureShot(mode) {
   try {
     r = mode === 'full' ? await captureFull(wc) : await captureVisible(wc);
   } catch (_) {
-    // The whole page couldn't be captured (for example with DevTools open): fall back.
+    // The whole page couldn't be captured: fall back to what can be seen.
     try { r = await captureVisible(wc); if (mode === 'full') r.fellBack = true; } catch (__) { return { error: 'Yard couldn’t capture this page.' }; }
   }
-  return { ...r, mode, title: tabTitle(tab), url: wc.getURL() };
+  // A private page's name never goes into a file name.
+  return { ...r, mode, title: tab.private ? '' : tabTitle(tab), url: wc.getURL(), tabId: tab.id, private: !!tab.private };
 }
 
 // The folder Windows itself saves screenshots to, so Yard's sit beside them.
@@ -2061,6 +2096,7 @@ function hideShotToast() {
   if (!shotToastShown) return;
   shotToastShown = false;
   shotToastData = null;
+  lastShot = null; // the picture isn't kept once the note has gone
   if (shotToast && win) { try { win.contentView.removeChildView(shotToast); } catch (_) { /* not attached */ } }
 }
 
@@ -2076,9 +2112,10 @@ async function quickShot() {
   const r = await captureShot('visible');
   if (r.error) { dialog.showMessageBox(win, { type: 'info', message: r.error, buttons: ['OK'] }); return; }
   let file = '';
-  try { file = writeShot(r.png, r.title); } catch (_) { file = ''; }
-  lastShot = { png: r.png, title: r.title, url: r.url, file };
-  showShotToast({ src: `data:image/png;base64,${r.png.toString('base64')}`, file, copy: true, saved: !!file });
+  // Private tabs leave nothing behind: one click only copies. Saving takes Edit › Save and copy.
+  if (!r.private) { try { file = writeShot(r.png, r.title); } catch (_) { file = ''; } }
+  lastShot = { png: r.png, title: r.title, url: r.url, file, tabId: r.tabId, private: r.private };
+  showShotToast({ src: `data:image/png;base64,${r.png.toString('base64')}`, file, copy: true, saved: !!file, private: r.private });
 }
 
 // The editor: pick visible part, whole page or an area, mark it up, then Save and copy.
@@ -2086,13 +2123,14 @@ async function openScreenshot(mode = 'visible', fromLast = false) {
   if (!win) return;
   if (!['visible', 'full', 'area'].includes(mode)) mode = 'visible';
   closeSearch(false);
+  const last = lastShot;
   hideShotToast();
-  if (fromLast && lastShot) {
-    shotData = { png: lastShot.png, mode: 'visible', title: lastShot.title, url: lastShot.url, file: lastShot.file, cache: { visible: { png: lastShot.png } } };
+  if (fromLast && last) {
+    shotData = { png: last.png, mode: 'visible', title: last.title, url: last.url, file: last.file, tabId: last.tabId, private: last.private, cache: { visible: { png: last.png } } };
   } else {
     const r = await captureShot(mode === 'area' ? 'visible' : mode);
     if (r.error) { dialog.showMessageBox(win, { type: 'info', message: r.error, buttons: ['OK'] }); return; }
-    shotData = { ...r, mode, cache: { [mode === 'area' ? 'visible' : mode]: { png: r.png, cut: r.cut, fellBack: r.fellBack } } };
+    shotData = { ...r, mode, cache: { [mode === 'area' ? 'visible' : mode]: { png: r.png, cut: r.cut, fellBack: r.fellBack, box: r.box } } };
   }
   if (!shotView) {
     shotView = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
@@ -2115,12 +2153,14 @@ async function retakeShot(mode) {
   const key = mode === 'area' ? 'visible' : mode;
   let c = shotData.cache && shotData.cache[key];
   if (!c) {
-    const r = await captureShot(key);
+    const from = shotData;
+    const r = await captureShot(key, shotData.tabId);
+    if (!shotView || !shotData || shotData.tabId !== from.tabId) return null; // closed meanwhile
     if (r.error) return { error: r.error };
-    c = { png: r.png, cut: r.cut, fellBack: r.fellBack };
+    c = { png: r.png, cut: r.cut, fellBack: r.fellBack, box: r.box };
     shotData.cache = { ...(shotData.cache || {}), [key]: c };
   }
-  shotData = { ...shotData, png: c.png, cut: c.cut, fellBack: c.fellBack, mode };
+  shotData = { ...shotData, png: c.png, cut: c.cut, fellBack: c.fellBack, box: c.box, mode };
   return shotPayload();
 }
 
@@ -2138,7 +2178,7 @@ function shotPayload() {
   if (!shotData) return null;
   return {
     src: `data:image/png;base64,${shotData.png.toString('base64')}`,
-    mode: shotData.mode, title: shotData.title, cut: !!shotData.cut, fellBack: !!shotData.fellBack,
+    mode: shotData.mode, title: shotData.title, cut: !!shotData.cut, fellBack: !!shotData.fellBack, box: !!shotData.box,
     editing: !!shotData.file, dark: nativeTheme.shouldUseDarkColors,
   };
 }
@@ -2158,7 +2198,7 @@ function finishScreenshot(bytes, copied) {
   const title = shotData ? shotData.title : '';
   let file = '';
   try { file = writeShot(png, title, shotData && shotData.file); } catch (_) { file = ''; }
-  lastShot = { png, title, url: shotData ? shotData.url : '', file };
+  lastShot = { png, title, url: shotData ? shotData.url : '', file, tabId: shotData ? shotData.tabId : null, private: !!(shotData && shotData.private) };
   closeScreenshot();
   showShotToast({ src: `data:image/png;base64,${png.toString('base64')}`, file, copy: !copied, copied: !!copied, saved: !!file });
   return file;

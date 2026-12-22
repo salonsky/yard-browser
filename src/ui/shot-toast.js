@@ -37,6 +37,7 @@ window.yard.onShotToast(async (d) => {
   }
   if (d.saved && copied) { $('title').textContent = 'Saved and copied'; $('sub').textContent = 'Paste it with Ctrl+V'; }
   else if (d.saved) { $('title').textContent = 'Saved to Pictures › Screenshots'; $('sub').textContent = 'Use Show to find it.'; }
+  else if (d.private) { $('title').textContent = copied ? 'Copied, not saved' : 'Couldn’t copy it'; $('sub').textContent = 'Private tab. Use Edit to save it.'; }
   else { $('title').textContent = 'Copied'; $('sub').textContent = 'Yard couldn’t save it to Pictures, but you can paste it.'; }
   // If this page couldn't copy it, Yard tries again from the main process.
   window.yard.shotToastCopied(copied);

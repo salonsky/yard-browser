@@ -57,6 +57,7 @@ function setMode(m, fromLoad) {
     b.setAttribute('aria-checked', String(b.dataset.mode === m));
   }
   let hint = HINTS[m] || '';
+  if (fromLoad && info.box) hint = 'This site scrolls inside a box, so this is everything in that box.';
   if (fromLoad && info.cut) hint = 'This page is very long, so this is the top part of it.';
   if (fromLoad && info.fellBack) hint = 'Yard couldn’t capture the whole page here, so this is the part you can see.';
   if (fromLoad && info.editing && m === 'visible') hint = 'Mark it up, then Save and copy. It replaces the one you just saved.';
@@ -172,14 +173,15 @@ function draw(ctx, s, preview) {
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.strokeRect(r.x, r.y, r.w, r.h);
     } else if (r.w >= 2 && r.h >= 2) {
-      pixelate(ctx, r, Math.max(16, s.lw * 5));
+      pixelate(ctx, r, Math.max(16, s.lw * 5), s.seed);
     }
   }
   ctx.restore();
 }
 
-// Blocks so big the words underneath can't be read.
-function pixelate(ctx, r, block) {
+// Big blocks, then shuffled: plain blocks can sometimes be worked back into the
+// words underneath, shuffled ones can't. The seed keeps Undo from changing them.
+function pixelate(ctx, r, block, seed) {
   const x = Math.round(r.x);
   const y = Math.round(r.y);
   const w = Math.round(r.w);
@@ -192,6 +194,15 @@ function pixelate(ctx, r, block) {
   tc.imageSmoothingEnabled = true;
   tc.imageSmoothingQuality = 'high';
   tc.drawImage(ctx.canvas, x, y, w, h, 0, 0, sw, sh);
+  const px = tc.getImageData(0, 0, sw, sh);
+  const cells = new Uint32Array(px.data.buffer);
+  let n = seed || 1;
+  for (let i = cells.length - 1; i > 0; i--) {
+    n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+    const k = Math.floor((n / 2 ** 32) * (i + 1));
+    const c = cells[i]; cells[i] = cells[k]; cells[k] = c;
+  }
+  tc.putImageData(px, 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(t, 0, 0, sw, sh, x, y, w, h);
 }
@@ -242,7 +253,7 @@ over.addEventListener('pointerdown', (e) => {
   const p = at(e);
   if (tool === 'text') { openNote(p, e); return; }
   over.setPointerCapture(e.pointerId);
-  drag = { tool, colour, lw: lineW(), x1: p.x, y1: p.y, x2: p.x, y2: p.y, points: [[p.x, p.y]] };
+  drag = { tool, colour, lw: lineW(), seed: (Math.random() * 2 ** 32) >>> 0, x1: p.x, y1: p.y, x2: p.x, y2: p.y, points: [[p.x, p.y]] };
 });
 
 over.addEventListener('pointermove', (e) => {

@@ -3,12 +3,17 @@ const test = require('node:test');
 const assert = require('node:assert');
 const shot = require('../src/shot');
 
-test('whole page: all of it, or the top when too tall', () => {
-  assert.deepStrictEqual(shot.fullClip({ width: 1280, height: 5000 }, 1), { x: 0, y: 0, width: 1280, height: 5000, scale: 1, cut: false });
-  const big = shot.fullClip({ width: 1280, height: 40000 }, 2);
-  assert.strictEqual(big.height, 8000);
-  assert.strictEqual(big.cut, true);
-  assert.strictEqual(shot.fullClip({ width: 1280.4, height: 900.2 }, 1.25).width, 1281);
+test('whole page: in tiles that add up, and only cut when really too tall', () => {
+  const a = shot.fullPlan({ width: 1280, height: 9001 }, 1);
+  assert.strictEqual(a.tiles.reduce((n, t) => n + t.height, 0), 9001);
+  assert.deepStrictEqual(a.tiles.map((t) => t.y), [0, 4000, 8000]);
+  assert.strictEqual(a.cut, false);
+  // 150% Windows scaling: full sharpness when it fits, normal sharpness when it doesn't
+  assert.strictEqual(shot.fullPlan({ width: 842, height: 10820 }, 1.5).scale, 1);
+  const tall = shot.fullPlan({ width: 842, height: 28000 }, 1.5);
+  assert.ok(Math.abs(tall.scale * 1.5 - 1) < 1e-9);
+  assert.strictEqual(tall.cut, false);
+  assert.strictEqual(shot.fullPlan({ width: 842, height: 40000 }, 1.5).cut, true);
 });
 
 test('file names are safe and readable', () => {

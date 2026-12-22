@@ -1,8 +1,14 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.29.1",
+  "version": "0.29.2",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.29.2", "date": "2026-12-21", "items": [
+      "Whole page screenshots now include pictures that load as you scroll, and work on zoomed pages and sites that scroll inside a box.",
+      "Much longer pages fit in one picture.",
+      "In a private tab, one click copies the screenshot without saving it.",
+      "Hide now scrambles what's underneath, so it can't be worked back."
+    ] },
     { "version": "0.29.1", "date": "2026-12-21", "items": [
       "Screenshots in one click: saved to Pictures › Screenshots and copied, ready to paste.",
       "Edit is there when you want arrows, text, blur or the whole page; Save and copy finishes in one step.",
@@ -125,7 +131,7 @@
         { "name": "Bookmarks, history and downloads", "what": "Save pages, find where you've been and open what you downloaded.", "how": "In the menu. On the computer, Ctrl+D bookmarks a page.", "on": ["computer", "android"] },
         { "name": "Side by Side", "what": "Two pages in one window, like your booking page next to WhatsApp. Drag the divider, pick a size, put one above the other, save pairs you use every day, and it comes back after a restart.", "how": "The Side by Side button next to the star, Ctrl+Shift+S, pull a tab down onto the page, or right-click a link › Open link side by side. Right-click the divider for sizes and more.", "on": ["computer"], "since": "0.25.0" },
         { "name": "Install a site as an app", "what": "A site you use all day gets its own icon on your desktop and taskbar, and opens in its own window, signed in.", "how": "Open the site, then Menu › Install this site as an app.", "on": ["computer"], "since": "0.25.0" },
-        { "name": "Screenshots", "what": "One click saves a picture of the page to Pictures › Screenshots (where Windows keeps its own) and copies it, ready to paste into WhatsApp or an email. Want more? Edit adds arrows, boxes, highlights and text, blurs out names or account numbers, and can capture the whole page top to bottom or just a part. On Android, one tap saves it with your other screenshots, with Share right there.", "how": "The screenshot button next to the star, or Ctrl+Shift+X. Right-click the button (or the page) to mark it up first. On Android, Menu › Screenshot. Locked private tabs can't be captured (private tabs never, on Android).", "on": ["computer", "android"], "since": "0.29.0" },
+        { "name": "Screenshots", "what": "One click saves a picture of the page to Pictures › Screenshots (where Windows keeps its own) and copies it, ready to paste into WhatsApp or an email. Want more? Edit adds arrows, boxes, highlights and text, blurs out names or account numbers, and can capture the whole page top to bottom or just a part. On Android, one tap saves it with your other screenshots, with Share right there.", "how": "The screenshot button next to the star, or Ctrl+Shift+X. Right-click the button (or the page) to mark it up first. On Android, Menu › Screenshot. In a private tab it copies without saving; locked private tabs can't be captured (private tabs never, on Android).", "on": ["computer", "android"], "since": "0.29.0" },
         { "name": "Copy link", "what": "Copy the address of the page you're on in one tap, ready to paste into WhatsApp, an email or a post.", "how": "The link button next to the star on the computer, or Menu › Copy link. On Android, Menu › Copy link.", "on": ["computer", "android"], "since": "0.23.3" },
         { "name": "Find on page", "what": "Find words on the page you're reading.", "how": "Menu › Find, or Ctrl+F.", "on": ["computer", "android"] },
         { "name": "Desktop site and Add to Home screen", "what": "See a site's full computer version, or put a site on your phone's home screen.", "how": "Menu on a page.", "on": ["android"] },
