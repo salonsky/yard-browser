@@ -86,7 +86,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "v$VERSION is already out."; exit 0; fi
           ls -la out
           for f in Yard-Browser-Setup.exe Yard-Browser-Setup.exe.blockmap latest.yml \
                    Yard-Browser-Mac-arm64.dmg Yard-Browser-Mac-x64.dmg latest-mac.yml \
@@ -94,6 +93,18 @@ jobs:
             [ -s "out/$f" ] || { echo "Missing: $f"; exit 1; }
           done
           for f in out/latest*.yml; do grep -q "version: $VERSION" "$f" || { echo "$f is for another version"; exit 1; }; done
+          # The auto-updater refuses a file whose fingerprint doesn't match.
+          node -e '
+            const fs = require("fs"), c = require("crypto");
+            for (const y of ["latest.yml", "latest-mac.yml", "latest-linux.yml"]) {
+              const m = [...fs.readFileSync("out/" + y, "utf8").matchAll(/url: (\S+)\s+sha512: (\S+)/g)];
+              if (!m.length) throw new Error(y + " lists no files");
+              for (const [, f, h] of m) {
+                if (c.createHash("sha512").update(fs.readFileSync("out/" + f)).digest("base64") !== h) throw new Error("Wrong fingerprint: " + f);
+                console.log("ready:", f);
+              }
+            }'
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "v$VERSION is already out."; exit 0; fi
           # Files first, then the release goes public in one step.
           gh release create "v$VERSION" out/* --target "$GITHUB_SHA" \
             --title "Yard Browser $VERSION" \
