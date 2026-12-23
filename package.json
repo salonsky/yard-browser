@@ -10,6 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
+    "smoke": "node test/app/smoke.js",
     "dist": "electron-builder --publish never"
   },
   "dependencies": {

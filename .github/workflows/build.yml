@@ -1,46 +1,37 @@
 name: Build installers
 
-# Every push to main builds Windows, Mac and Linux installers.
-# When the version in package.json has not been released yet, the installers
-# are also published to GitHub Releases (this is what the auto-updater reads).
+# Every push to main tests Yard and builds the Windows, Mac and Linux installers.
+# When the version in package.json has not been released yet, the installers are
+# also published to GitHub Releases (this is what the auto-updater and the
+# download links read). The release appears only once every installer is built
+# and Yard has passed its self-test, so the links never point at nothing.
 # To release a new version: bump "version" in package.json and push.
 
 on:
   push:
     branches: [main]
     # The Android app has its own build (android.yml).
-    paths-ignore: ['android/**', '.github/workflows/android.yml', 'tools/android-data.js']
-  workflow_dispatch:
+    paths-ignore: ['android/**', '.github/workflows/android.yml', '.github/workflows/engine.yml', 'tools/android-data.js']
+  workflow_dispatch: # also started by engine.yml
 
 permissions:
   contents: write
 
 jobs:
-  prepare:
+  # Starts the real app on a screen nobody sees and uses it.
+  self-test:
     runs-on: ubuntu-latest
-    outputs:
-      publish: ${{ steps.release.outputs.publish }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-
-      - name: Create the release if this version is new
-        id: release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "Release v$VERSION already exists, building without publishing."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            gh release create "v$VERSION" --target "$GITHUB_SHA" \
-              --title "Yard Browser $VERSION" \
-              --notes "Early test build. The app is not code-signed yet, so Windows may show 'Windows protected your PC': choose More info, then Run anyway."
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: xvfb-run -a npm run smoke
 
   build:
-    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -62,15 +53,8 @@ jobs:
       - run: npm test
 
       - name: Build installer
-        shell: bash
-        run: |
-          if [ "${{ needs.prepare.outputs.publish }}" = "true" ]; then
-            npx electron-builder --publish always
-          else
-            npx electron-builder --publish never
-          fi
+        run: npx electron-builder --publish never
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
       - name: Upload installer as artifact
@@ -82,4 +66,35 @@ jobs:
             dist/*.dmg
             dist/*.AppImage
             dist/*.deb
+            dist/*.blockmap
+            dist/latest*.yml
           if-no-files-found: error
+
+  release:
+    needs: [self-test, build]
+    runs-on: ubuntu-latest
+    concurrency: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: yard-browser-*
+          path: out
+          merge-multiple: true
+      - name: Publish, if this version is new
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "v$VERSION is already out."; exit 0; fi
+          ls -la out
+          for f in Yard-Browser-Setup.exe Yard-Browser-Setup.exe.blockmap latest.yml \
+                   Yard-Browser-Mac-arm64.dmg Yard-Browser-Mac-x64.dmg latest-mac.yml \
+                   Yard-Browser-Linux.AppImage Yard-Browser-Linux.deb latest-linux.yml; do
+            [ -s "out/$f" ] || { echo "Missing: $f"; exit 1; }
+          done
+          for f in out/latest*.yml; do grep -q "version: $VERSION" "$f" || { echo "$f is for another version"; exit 1; }; done
+          # Files first, then the release goes public in one step.
+          gh release create "v$VERSION" out/* --target "$GITHUB_SHA" \
+            --title "Yard Browser $VERSION" \
+            --notes "Early test build. The app is not code-signed yet, so Windows may show 'Windows protected your PC': choose More info, then Run anyway."

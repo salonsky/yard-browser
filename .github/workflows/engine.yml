@@ -1,0 +1,79 @@
+name: Newest browser engine
+
+# Every Monday morning: is there a newer browser engine (Electron, which brings
+# Chromium's security fixes)? If so, Yard is tested on it and, only if everything
+# passes, a new version goes out by itself. If a test fails nothing is released
+# and an issue is opened. A whole new engine line (45 -> 46) is only reported.
+
+on:
+  schedule:
+    - cron: '23 9 * * 1' # 5:23 am Monday in Trinidad and Tobago
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/engine.yml'] # try it out when it changes
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+concurrency: engine
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Look for a newer engine
+        id: look
+        run: node tools/engine-update.js check | tee -a "$GITHUB_OUTPUT"
+
+      - name: Test Yard on it
+        if: steps.look.outputs.update != ''
+        run: |
+          npm install --save-dev "electron@${{ steps.look.outputs.update }}"
+          node tools/engine-update.js apply
+          node tools/make-features.js
+          npm test
+          xvfb-run -a npm run smoke
+
+      - name: Release it
+        if: steps.look.outputs.update != ''
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          git config user.name "Yard CI"
+          git config user.email "ci@yardbrowser.com"
+          git add package.json package-lock.json src/features.json site/features.html
+          git commit -m "$VERSION: browser engine ${{ steps.look.outputs.current }} -> ${{ steps.look.outputs.update }} (automatic, all tests passed)"
+          git push origin HEAD:main
+          # A push from here doesn't start other workflows, so start the build.
+          gh workflow run build.yml --ref main
+
+      - name: Say if it didn't work
+        if: failure()
+        run: |
+          TITLE="Yard needs a look: engine update ${{ steps.look.outputs.update }} did not go out"
+          [ -n "$(gh issue list --state open --search "$TITLE in:title" --json number --jq '.[0].number')" ] && exit 0
+          gh issue create --assignee "$GITHUB_REPOSITORY_OWNER" --title "$TITLE" \
+            --body "The weekly check could not finish, so nothing was released and users are still on the version before. Details: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Say when a whole new engine line is out
+        if: success() && steps.look.outputs.nextline != ''
+        run: |
+          MAJOR=$(echo "${{ steps.look.outputs.nextline }}" | cut -d. -f1)
+          TITLE="New browser engine line $MAJOR is out"
+          [ -n "$(gh issue list --state all --search "$TITLE in:title" --json number --jq '.[0].number')" ] && exit 0
+          gh issue create --assignee "$GITHUB_REPOSITORY_OWNER" --title "$TITLE" \
+            --body "Yard keeps getting fixes on its current line for now. Moving to $MAJOR needs a proper test by hand first."
