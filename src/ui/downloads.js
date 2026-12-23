@@ -13,6 +13,7 @@ function size(bytes) {
 }
 
 function status(d) {
+  if (d.state === 'progressing' && d.paused) return `Paused  ·  ${size(d.received)}${d.total > 0 ? ` of ${size(d.total)}` : ''}`;
   if (d.state === 'progressing') {
     return d.total > 0 ? `Downloading ${size(d.received)} of ${size(d.total)}` : `Downloading ${size(d.received)}`;
   }
@@ -62,6 +63,15 @@ function render(items) {
         button('Open', () => window.yard.openDownload(d.id)),
         button('Show in folder', () => window.yard.showDownload(d.id)),
       );
+    }
+    if (d.state === 'progressing') {
+      const control = (what) => async () => { await window.yard.controlDownload(d.id, what); refresh(); };
+      actions.append(
+        d.paused ? button('Resume', control('resume')) : button('Pause', control('pause')),
+        button('Cancel', control('cancel')),
+      );
+    } else if (d.state !== 'completed' && /^https?:/i.test(d.url || '')) {
+      actions.append(button('Try again', async () => { await window.yard.controlDownload(d.id, 'retry'); refresh(); }));
     }
     if (d.state !== 'progressing') {
       actions.append(button('Remove', async () => { await window.yard.removeDownload(d.id); refresh(); }));

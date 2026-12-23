@@ -824,6 +824,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         s.navigationDelegate = object : NavigationDelegate {
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 if (url == null || url == "about:blank") return
+                t.opened = true
                 t.url = url
                 if (!url.startsWith("resource://")) t.home = false
                 if (app.current === t) { lastScrollY = 0; scrollRun = 0; setBarsSmall(false); showPageOrHome(); refreshBars() }
@@ -853,7 +854,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             }
             override fun onFullScreen(session: GeckoSession, full: Boolean) { setFullScreen(full) }
             override fun onCloseRequest(session: GeckoSession) { closeTab(t) }
-            override fun onExternalResponse(session: GeckoSession, response: WebResponse) { saveDownload(response) }
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
+                saveDownload(response)
+                // A tab opened only to fetch a file would stay behind empty.
+                if (!t.opened && t.parent != null) handler.post { if (t in app.tabs && app.tabs.size > 1) closeTab(t) }
+            }
             override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: ContentDelegate.ContextElement) {
                 showContextMenu(t, element)
             }
@@ -887,15 +892,22 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             val wasCurrent = app.current === t
             if (gecko.session === t.session) gecko.releaseSession()
             runCatching { t.session.close() }
+            // Twice within half a minute: the page itself is the problem, so stop reloading it.
+            val now = android.os.SystemClock.elapsedRealtime()
+            val again = wasCurrent && t.crashedAt != 0L && now - t.crashedAt < 30_000
             val nt = app.makeTab(t.private, app.newSession(t.private, t.desktop)).also {
                 it.url = t.url; it.title = t.title; it.home = t.home; it.parent = t.parent; it.desktop = t.desktop; it.state = t.state
+                it.crashedAt = now; it.opened = t.opened
             }
             app.tabs[i] = nt
             attach(nt)
             nt.session.open(app.runtime)
             val st = t.state
-            if (st != null) nt.session.restoreState(st) else if (nt.url.startsWith("http")) nt.session.loadUri(nt.url)
-            if (wasCurrent) { app.current = null; select(nt); notify("The page stopped working, so Yard reloaded it.") }
+            if (again) nt.session.loadUri("resource://android/assets/error.html?title=" + URLEncoder.encode("This page keeps crashing", "UTF-8") +
+                "&msg=" + URLEncoder.encode("Something on the page isn't working. Trying again, or closing a few other tabs, may help.", "UTF-8") +
+                "&url=" + URLEncoder.encode(t.url, "UTF-8") + "&dark=${if (pal.dark) 1 else 0}&retry=1")
+            else if (st != null) nt.session.restoreState(st) else if (nt.url.startsWith("http")) nt.session.loadUri(nt.url)
+            if (wasCurrent) { app.current = null; select(nt); if (!again) notify("The page stopped working, so Yard reloaded it.") }
         }
     }
 

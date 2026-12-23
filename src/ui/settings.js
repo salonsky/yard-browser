@@ -155,7 +155,7 @@ $('plock-off').addEventListener('submit', async (e) => {
 loadPrivateLock();
 window.yard.onSettings(render);
 
-const KIND_NAMES = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications' };
+const KIND_NAMES = { camera: 'Camera', microphone: 'Microphone', location: 'Location', notifications: 'Notifications', clipboard: 'Paste', popups: 'Pop-ups' };
 
 async function renderPerms() {
   const sites = (await window.yard.getSitePermissions()) || [];

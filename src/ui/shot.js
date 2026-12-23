@@ -408,7 +408,7 @@ $('close').addEventListener('click', () => window.yard.shotClose());
 
 async function bytes() {
   if (note) commitNote();
-  const blob = await new Promise((res) => base.toBlob(res, 'image/png'));
+  const blob = pngOf(base);
   return new Uint8Array(await blob.arrayBuffer());
 }
 
@@ -423,12 +423,21 @@ function toast(text) {
 
 // Save and copy: copy here (this page can put pictures on the clipboard),
 // then Yard saves it to Pictures › Screenshots and closes the editor.
+// canvas.toBlob waits until the page is idle, which can take 7 seconds on a
+// busy computer. This does it straight away.
+function pngOf(canvas) {
+  const raw = atob(canvas.toDataURL('image/png').split(',')[1]);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return new Blob([out], { type: 'image/png' });
+}
+
 let finishing = false;
 async function done() {
   if (!img || finishing) return;
   finishing = true;
   if (note) commitNote();
-  const blob = await new Promise((res) => base.toBlob(res, 'image/png'));
+  const blob = pngOf(base);
   let copied = false;
   try { window.focus(); await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied = true; } catch (_) { copied = false; }
   await window.yard.shotDone(new Uint8Array(await blob.arrayBuffer()), copied);

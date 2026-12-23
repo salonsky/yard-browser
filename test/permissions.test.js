@@ -11,7 +11,7 @@ test('maps Chromium requests to kinds', () => {
   assert.deepStrictEqual(kindsFor('geolocation'), ['location']);
   assert.deepStrictEqual(kindsFor('notifications'), ['notifications']);
   assert.strictEqual(kindsFor('usb'), null);
-  assert.strictEqual(kindsFor('clipboard-read'), null);
+  assert.deepStrictEqual(kindsFor('clipboard-read'), ['clipboard']);
   assert.strictEqual(kindForCheck('media', { mediaType: 'video' }), 'camera');
   assert.strictEqual(kindForCheck('openExternal'), null);
   assert.strictEqual(describe(['camera', 'microphone']), 'camera and microphone');

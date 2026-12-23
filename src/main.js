@@ -14,6 +14,7 @@ const siteapps = require('./siteapps');
 const school = require('./school');
 const think = require('./think');
 const shot = require('./shot');
+const neterrors = require('./neterrors');
 const googleSignin = require('./googleSignin');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
@@ -396,7 +397,7 @@ function setupCountry() {
 const activeTab = () => tabs.find((t) => t.id === activeId) || null;
 
 // A sleeping tab has no page loaded (its view was closed to free memory).
-const isLive = (t) => !t.sleep && t.view && !t.view.webContents.isDestroyed();
+const isLive = (t) => !!(!t.sleep && t.view && t.view.webContents && !t.view.webContents.isDestroyed());
 const tabUrl = (t) => (t.sleep ? t.sleep.url : (isLive(t) ? t.view.webContents.getURL() : ''));
 
 function tabTitle(tab) {
@@ -414,8 +415,10 @@ function snapshot() {
   const active = activeTab();
   const wc = active ? active.view.webContents : null;
   const rawUrl = wc && !privateLocked(active) ? wc.getURL() : '';
+  const failed = troubleUrl(rawUrl);
   const url = isInternal(rawUrl) ? '' : rawUrl;
   return {
+    failedUrl: failed,
     activeId,
     splitIds: split ? [split.a, split.b] : [],
     school: schoolPolicy ? { name: schoolPolicy.school, unlocked: schoolUnlocked } : null,
@@ -448,7 +451,7 @@ function snapshot() {
     calm: !!getSettings().reduceMotion,
     settings: getSettings(),
     zoom: Math.round(siteZoom(rawUrl) * 100),
-    activeDownloads: downloads.data.filter((d) => d.state === 'progressing').length,
+    activeDownloads: downloadItems.size,
     canGoBack: wc ? wc.navigationHistory.canGoBack() : false,
     canGoForward: wc ? wc.navigationHistory.canGoForward() : false,
     bookmarked: !!url && bookmarks.data.some((b) => b.url === url),
@@ -873,11 +876,19 @@ function uniqueName(dir, filename) {
 function setupDownloads() {
   // Anything still "in progress" from a previous run did not finish.
   for (const d of downloads.data) if (d.state === 'progressing') d.state = 'interrupted';
-  wireDownloads(session.defaultSession);
+  wireDownloads(session.defaultSession, false);
 }
 
-function wireDownloads(ses) {
-  ses.on('will-download', (_e, item) => {
+// Private tabs' downloads are listed until the private tabs close, and never written down.
+let privateDownloads = [];
+const downloadItems = new Map(); // id -> the running download
+const allDownloads = () => [...privateDownloads, ...downloads.data].sort((a, b) => b.time - a.time);
+
+function wireDownloads(ses, priv) {
+  ses.on('will-download', (_e, item, from) => {
+    // A tab opened only to fetch a file would stay behind empty: close it.
+    const empty = from && tabs.find((t) => isLive(t) && t.view.webContents === from && !from.getURL() && tabs.length > 1);
+    if (empty) setTimeout(() => closeTab(empty.id), 50);
     const dir = app.getPath('downloads');
     const name = uniqueName(dir, item.getFilename());
     const full = path.join(dir, name);
@@ -894,8 +905,9 @@ function wireDownloads(ses) {
       total: item.getTotalBytes(),
       time: Date.now(),
     };
-    downloads.data.unshift(rec);
-    downloads.save();
+    if (priv) privateDownloads.unshift(rec);
+    else { downloads.data.unshift(rec); downloads.save(); }
+    downloadItems.set(rec.id, item);
     push();
 
     let lastPush = 0;
@@ -903,6 +915,7 @@ function wireDownloads(ses) {
       rec.received = item.getReceivedBytes();
       rec.total = item.getTotalBytes();
       rec.state = state === 'interrupted' ? 'interrupted' : 'progressing';
+      rec.paused = item.isPaused();
       if (Date.now() - lastPush > 700) {
         lastPush = Date.now();
         push();
@@ -912,13 +925,31 @@ function wireDownloads(ses) {
       rec.received = item.getReceivedBytes();
       rec.total = item.getTotalBytes();
       rec.state = state; // completed, cancelled or interrupted
-      downloads.save();
+      rec.paused = false;
+      downloadItems.delete(rec.id);
+      if (!priv) downloads.save();
       push();
     });
   });
 }
 
-const findDownload = (id) => downloads.data.find((d) => d.id === id);
+const findDownload = (id) => allDownloads().find((d) => d.id === id);
+function controlDownload(id, what) {
+  const d = findDownload(id);
+  const item = downloadItems.get(id);
+  if (!d) return;
+  if (what === 'retry') {
+    const t = activeTab();
+    if (d.state !== 'progressing' && isWeb(d.url) && t && isLive(t)) t.view.webContents.session.downloadURL(d.url);
+  } else if (item) {
+    if (what === 'cancel') item.cancel();
+    else if (what === 'pause') item.pause();
+    else if (what === 'resume' && item.canResume()) item.resume();
+    d.paused = item.isPaused();
+    if (item.getState && item.getState() === 'interrupted') d.state = 'interrupted';
+  }
+  push();
+}
 function openDownload(id) {
   const d = findDownload(id);
   if (!d || d.state !== 'completed' || !fs.existsSync(d.path)) return false;
@@ -1024,7 +1055,10 @@ function wire(tab) {
     // "Sign in with Google / Apple / Microsoft" and payment pop-ups need a
     // real pop-up window that stays linked to the page that opened it, or
     // the sign-in can't report back. Everything else opens as a tab.
-    if (disposition === 'new-window' && (isWeb(url) || url === 'about:blank')) {
+    if (neterrors.appFor(url)) { openInApp(wc, url); return { action: 'deny' }; }
+    if (!(isWeb(url) || url === 'about:blank')) return { action: 'deny' };
+    if (!popupAllowed(tab, wc)) { popupBlocked(tab, url); return { action: 'deny' }; }
+    if (disposition === 'new-window') {
       return { action: 'allow', overrideBrowserWindowOptions: popupOptions(tab) };
     }
     if (isWeb(url)) createTab(url, disposition !== 'background-tab', { private: tab.private });
@@ -1035,8 +1069,12 @@ function wire(tab) {
   // Pages may only navigate to the web or to Yard's own pages, never to
   // local files or other schemes.
   const guard = (e, url) => {
-    if (!isWeb(url) && !isInternal(url)) e.preventDefault();
+    if (isWeb(url) || isInternal(url)) return;
+    e.preventDefault();
+    openInApp(wc, url);
   };
+  wireManners(wc);
+  wc.on('input-event', (_e, input) => { if (/^(mouseDown|mouseUp|rawKeyDown|keyDown|touchStart|touchEnd|gestureTap)$/.test(input.type)) tab.touched = Date.now(); });
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
 
@@ -1059,28 +1097,52 @@ function wire(tab) {
         { label: inSplit(tab.id) ? 'Open link on the other side' : 'Open link side by side', click: () => openOnOtherSide(tab, p.linkURL) },
         ...(tab.private ? [] : [{ label: 'Open link in private tab', click: () => createTab(p.linkURL, true, { private: true }) }]),
         { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
+        { label: 'Save link as a file', click: () => wc.downloadURL(p.linkURL) },
+        { type: 'separator' },
+      );
+    }
+    if (p.mediaType === 'image' && p.srcURL) {
+      const webImage = isWeb(p.srcURL);
+      items.push(
+        ...(webImage ? [{ label: 'Open image in new tab', click: () => createTab(p.srcURL, true, { private: tab.private }) }] : []),
+        { label: 'Save image', click: () => wc.downloadURL(p.srcURL) },
+        { label: 'Copy image', click: () => wc.copyImageAt(p.x, p.y) },
+        ...(webImage ? [{ label: 'Copy image address', click: () => clipboard.writeText(p.srcURL) }] : []),
         { type: 'separator' },
       );
     }
     const picked = String(p.selectionText || '').trim();
     if (p.isEditable) {
+      if (p.misspelledWord) {
+        items.push(
+          ...(p.dictionarySuggestions.length ? p.dictionarySuggestions.slice(0, 5).map((w) => ({ label: w, click: () => wc.replaceMisspelling(w) })) : [{ label: 'No spelling suggestions', enabled: false }]),
+          { label: 'Add to dictionary', click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) },
+          { type: 'separator' },
+        );
+      }
       items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
       if (picked) items.push({ type: 'separator' }, ...shortcutMenuItems(tab, picked));
     } else if (picked) {
-      items.push({ role: 'copy' }, { type: 'separator' }, ...shortcutMenuItems(tab, picked));
+      const short = picked.replace(/\s+/g, ' ').slice(0, 200);
+      items.push(
+        { role: 'copy' },
+        { label: `Search for “${short.length > 28 ? `${short.slice(0, 28)}…` : short}”`.replace(/&/g, '&&'), click: () => createTab(searchUrl(short, getSettings().searchEngine), true, { private: tab.private }) },
+        { type: 'separator' },
+        ...shortcutMenuItems(tab, picked),
+      );
     } else {
       items.push(
         {
           label: 'Back',
           enabled: wc.navigationHistory.canGoBack(),
-          click: () => wc.navigationHistory.goBack(),
+          click: () => goBack(wc),
         },
         {
           label: 'Forward',
           enabled: wc.navigationHistory.canGoForward(),
           click: () => wc.navigationHistory.goForward(),
         },
-        { label: 'Reload', click: () => wc.reload() },
+        { label: 'Reload', click: () => reloadPage(wc) },
         ...(isWeb(wc.getURL()) ? [{ label: tab.translate && tab.translate.state === 'done' ? 'Show original' : 'Translate to English',
           click: () => (tab.translate && tab.translate.state === 'done' ? showOriginal(tab) : translatePage(tab)) }] : []),
         { label: 'Take a screenshot', click: () => { if (tab.id !== activeId) activateTab(tab.id); quickShot(); } },
@@ -1100,6 +1162,98 @@ function wire(tab) {
 
 // ------------------------------------------------------------- pop-ups
 
+// A pop-up or new tab is let through when the person has just clicked or typed
+// on the page (one for each click), or has allowed pop-ups for the site.
+function popupAllowed(tab, wc) {
+  const origin = secureOrigin(wc.getURL());
+  if (origin && siteDecision(tab, origin, ['popups']) === 'allow') return true;
+  // Clicks inside an embedded frame from another site (a "Sign in with Google" or
+  // PayPal button) aren't reported, but the frame gets the focus: allow one at a time.
+  const frame = wc.focusedFrame;
+  if (frame && frame !== wc.mainFrame && Date.now() - (tab.framePopup || 0) > 3000) { tab.framePopup = Date.now(); return true; }
+  if (!tab.touched || Date.now() - tab.touched > 5000) return false;
+  tab.touched = 0;
+  return true;
+}
+
+function popupBlocked(tab, url) {
+  const origin = secureOrigin(tab.view.webContents.getURL());
+  if (!origin || siteDecision(tab, origin, ['popups']) === 'block') return;
+  if (tab.permPrompt || !isWeb(url)) return; // one question at a time
+  askPermission(tab, origin, ['popups'], (ok) => { if (ok) createTab(url, true, { private: tab.private }); });
+}
+
+// Links that belong to another app: email, phone, WhatsApp, Zoom ...
+let lastApp = 0;
+async function openInApp(wc, url) {
+  const to = neterrors.appFor(url);
+  if (!to || !win || Date.now() - lastApp < 1200) return;
+  lastApp = Date.now();
+  if (to.scheme !== 'mailto') {
+    const from = hostOf(wc.getURL()) || 'This page';
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', buttons: ['Open', 'Cancel'], defaultId: 0, cancelId: 1,
+      message: `Open ${to.name}?`, detail: `${from} wants to open ${to.name}.`,
+    }).catch(() => ({ response: 1 }));
+    lastApp = Date.now();
+    if (response !== 0) return;
+  }
+  shell.openExternal(url).catch(() => {
+    if (win) dialog.showMessageBox(win, { type: 'info', buttons: ['OK'], message: `Yard couldn’t open ${to.name}.`, detail: 'There may be no app for this on your computer.' }).catch(() => {});
+  });
+}
+
+// Pages that ask "leave without saving?" and pages that stop responding.
+function wireManners(wc) {
+  wc.on('will-prevent-unload', (e) => {
+    wc.yardAskedLeave = Date.now();
+    const parent = BrowserWindow.fromWebContents(wc) || win;
+    const response = dialog.showMessageBoxSync(parent, {
+      type: 'question', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1,
+      message: 'Leave this page?', detail: 'What you typed or changed may not be saved.',
+    });
+    wc.yardLeaving = response === 0;
+    if (response === 0) e.preventDefault(); // go ahead
+  });
+  let asking = null;
+  wc.on('unresponsive', async () => {
+    const tab = tabOf(wc);
+    if (asking || !win || (tab && tab !== activeTab())) return;
+    asking = new AbortController();
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning', buttons: ['Wait', 'Reload the page'], defaultId: 0, cancelId: 0, signal: asking.signal,
+      message: 'This page isn’t responding', detail: 'You can wait for it, or reload it. The rest of Yard still works.',
+    }).catch(() => ({ response: 0 }));
+    asking = null;
+    if (response === 1 && !wc.isDestroyed()) wc.forcefullyCrashRenderer(); // it loads again by itself
+  });
+  wc.on('responsive', () => { if (asking) asking.abort(); });
+}
+
+// Closing a tab by hand: a page with unsaved work may ask first.
+function askCloseTab(id) {
+  const tab = tabs.find((t) => t.id === id);
+  if (!tab) return;
+  if (!isLive(tab) || !isWeb(tab.view.webContents.getURL())) { closeTab(id); return; }
+  if (tab.closing) return;
+  const wc = tab.view.webContents;
+  tab.closing = true;
+  tab.lastEntry = sessionEntry(tab);
+  const done = () => { clearTimeout(timer); if (tabs.includes(tab)) closeTab(id); };
+  wc.once('destroyed', done);
+  const started = Date.now();
+  // A frozen page can't answer: close it anyway.
+  const timer = setTimeout(() => {
+    tab.closing = false;
+    if (wc.yardAskedLeave >= started) {
+      if (!wc.yardLeaving && !wc.isDestroyed()) wc.removeListener('destroyed', done); // they chose to stay
+      return;
+    }
+    done();
+  }, 1500);
+  wc.close({ waitForBeforeUnload: true });
+}
+
 function popupOptions(tab) {
   return {
     width: 520,
@@ -1114,6 +1268,7 @@ function popupOptions(tab) {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      safeDialogs: true,
       ...(tab.private ? { partition: PRIVATE_PARTITION } : {}),
     },
   };
@@ -1122,7 +1277,13 @@ function popupOptions(tab) {
 function wirePopup(child, tab) {
   child.setMenuBarVisibility(false);
   const wc = child.webContents;
-  const guard = (e, url) => { if (!isWeb(url)) e.preventDefault(); };
+  wireManners(wc);
+  // The site's name stays in the title, so a pop-up can't pose as another site.
+  const showTitle = () => { if (!child.isDestroyed()) { const h = hostOf(wc.getURL()); child.setTitle(h ? `${h} – ${wc.getTitle()}` : 'Yard Browser'); } };
+  wc.on('page-title-updated', (e) => { e.preventDefault(); showTitle(); });
+  child.on('page-title-updated', (e) => e.preventDefault());
+  wc.on('did-navigate', showTitle);
+  const guard = (e, url) => { if (!isWeb(url)) { e.preventDefault(); openInApp(wc, url); } };
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
   wireConnectionErrors(wc);
@@ -1167,6 +1328,7 @@ function makeView(tab) {
       sandbox: true,
       nodeIntegration: false,
       spellcheck: true,
+      safeDialogs: true, // a page that keeps popping up messages can be silenced
       ...(tab.private ? { partition: PRIVATE_PARTITION } : {}),
     },
   });
@@ -1175,7 +1337,11 @@ function makeView(tab) {
   view.webContents.on('render-process-gone', (_e, d) => {
     if (!d || d.reason === 'clean-exit') return;
     const now = Date.now();
-    if (tab.crashAt && now - tab.crashAt < 30000) return; // crashed again straight away: leave it for the reader
+    if (tab.crashAt && now - tab.crashAt < 30000) { // crashed again straight away: say so
+      const at = view.webContents.getURL();
+      setTimeout(() => { try { if (!view.webContents.isDestroyed() && isWeb(at)) showInsecurePage(view.webContents, at, 'net-crash'); } catch (_) { /* closed */ } }, 300);
+      return;
+    }
     tab.crashAt = now;
     setTimeout(() => { try { if (!view.webContents.isDestroyed()) view.webContents.reload(); } catch (_) { /* closed */ } }, 300);
   });
@@ -1269,7 +1435,7 @@ function setupPrivateSession() {
   privateReady = true;
   const ses = session.fromPartition(PRIVATE_PARTITION);
   hardenSession(ses);
-  wireDownloads(ses);
+  wireDownloads(ses, true);
 }
 
 // When the last private tab closes, everything it stored goes.
@@ -1279,6 +1445,8 @@ function clearPrivateIfDone() {
   ses.clearStorageData().catch(() => {});
   ses.clearCache().catch(() => {});
   ses.clearAuthCache().catch(() => {});
+  privatePerms.store.data = {};
+  privateDownloads = privateDownloads.filter((d) => downloadItems.has(d.id));
 }
 
 // ------------------------------------------------------------ preloading
@@ -1322,7 +1490,10 @@ function sessionEntry(t) {
   } else {
     return null;
   }
+  const failed = troubleUrl(url);
+  if (failed) return { url: failed, title: hostOf(failed), entries: null, index: -1 };
   const page = pageNameOf(url);
+  if (page === 'insecure') return null;
   if (page) return { page };
   if (!isWeb(url)) return null;
   return trimEntries({ url, title, entries, index });
@@ -1747,14 +1918,14 @@ function closeTab(id) {
   if (partnerId != null) { split = null; splitArea = null; endSplitDrag(); }
   const [tab] = tabs.splice(index, 1);
   clearSitePrompts(tab);
-  const entry = sessionEntry(tab);
+  const entry = sessionEntry(tab) || (tab.private ? null : tab.lastEntry);
   if (entry && entry.url) {
     closedTabs.push(entry);
     if (closedTabs.length > 25) closedTabs.shift();
   }
   if (tab.view) {
     try { win.contentView.removeChildView(tab.view); } catch (_) { /* not attached */ }
-    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+    if (tab.view.webContents && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
   }
   clearPrivateIfDone();
   if (tabs.length === 0) {
@@ -2316,7 +2487,7 @@ function httpsUpgrade(details) {
   if (u.protocol !== 'http:' || isLocalHost(u.hostname) || insecureAllowed.has(u.host)) return null;
   const prev = upgrades.get(details.webContentsId);
   // The secure address sent us straight back to http: it has no working https.
-  if (prev && prev.from === details.url && Date.now() - prev.time < 8000) {
+  if (prev && prev.from === details.url && Date.now() - prev.time < 25000) {
     upgrades.delete(details.webContentsId);
     return { insecure: details.url };
   }
@@ -2329,8 +2500,8 @@ function httpsUpgrade(details) {
     if (upgrades.get(details.webContentsId) !== entry || !wc || wc.isDestroyed()) return;
     upgrades.delete(details.webContentsId);
     wc.stop();
-    showInsecurePage(wc, entry.from, 'nohttps');
-  }, 6000);
+    showInsecurePage(wc, entry.from, 'slow-https');
+  }, 20000);
   return { redirectURL: u.href };
 }
 
@@ -2381,17 +2552,47 @@ function showInsecurePage(wc, url, kind) {
   wc.loadURL(page.href).catch(() => {});
 }
 
+// The address a warning or "can't open" page is about, or ''.
+function troubleUrl(url) {
+  if (pageNameOf(url) !== 'insecure') return '';
+  try { const u = new URL(url).searchParams.get('u') || ''; return isWeb(u) ? u : ''; } catch (_) { return ''; }
+}
+const sameAddress = (a, b) => String(a).replace(/^https?:/i, '').replace(/#.*$/, '') === String(b).replace(/^https?:/i, '').replace(/#.*$/, '');
+
+// Back, stepping over the address that failed (or it would fail again and bounce you back).
+function goBack(wc) {
+  const nh = wc.navigationHistory;
+  const u = troubleUrl(wc.getURL());
+  if (u) {
+    const list = nh.getAllEntries();
+    let i = nh.getActiveIndex() - 1;
+    while (i >= 0 && (sameAddress(list[i].url, u) || troubleUrl(list[i].url) === u)) i -= 1;
+    if (i >= 0) nh.goToIndex(i); else wc.loadURL(NEWTAB_URL).catch(() => {});
+    return;
+  }
+  // A warning page left behind in the list is stepped over too.
+  if (nh.canGoBack()) nh.goBack();
+}
+
+// Reload tries the address again when the page is a "can't open" message.
+function reloadPage(wc) {
+  const u = troubleUrl(wc.getURL());
+  if (u) wc.loadURL(u).catch(() => {}); else wc.reload();
+}
+
 function wireConnectionErrors(wc) {
   const onFail = (_e, code, _desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3) return; // -3: navigation replaced, not an error
     const up = upgrades.get(wc.id);
     if (up && up.to.split('#')[0] === String(url).split('#')[0]) {
       upgrades.delete(wc.id);
+      if (!neterrors.meansNoHttps(code)) { showInsecurePage(wc, up.from, `net-${neterrors.kindFor(code)}`); return; }
       showInsecurePage(wc, up.from, 'nohttps');
       return;
     }
     // -200 to -299: certificate problems. Never allowed through.
     if (code <= -200 && code > -300 && isWeb(url)) showInsecurePage(wc, url, 'cert');
+    else if (isWeb(url)) showInsecurePage(wc, url, `net-${neterrors.kindFor(code)}`);
   };
   // Connection errors arrive as provisional-load failures, others as load failures.
   wc.on('did-fail-provisional-load', onFail);
@@ -2428,7 +2629,7 @@ function maybeOfferSave(tab) {
   if (!p) return;
   if (workOn()) { tab.pwPending = null; return; }
   tab.pwPending = null;
-  if (Date.now() - p.time > 120000 || !getSettings().savePasswords) return;
+  if (Date.now() - p.time > 120000 || !getSettings().savePasswords || tab.private) return;
   const mode = vault.status(p.origin, p.username, p.password);
   if (!mode) return;
   tab.pwPrompt = { ...p, mode };
@@ -2494,6 +2695,11 @@ function clearSitePrompts(tab) {
   }
 }
 
+// Private tabs: answers are kept only until the private tabs close.
+const privatePerms = new perms.SitePermissions({ data: {}, save() {} });
+const permsOf = (tab) => (tab && tab.private ? privatePerms : sitePerms);
+const siteDecision = (tab, origin, kinds) => permsOf(tab).decide(origin, kinds);
+
 function askPermission(tab, origin, kinds, callback) {
   const p = tab.permPrompt;
   if (p) {
@@ -2512,7 +2718,7 @@ function answerPermission(choice) {
   if (!tab || !tab.permPrompt) return;
   const p = tab.permPrompt;
   tab.permPrompt = null;
-  if (choice === 'allow' || choice === 'block') sitePerms.set(p.origin, p.kinds, choice);
+  if (choice === 'allow' || choice === 'block') permsOf(tab).set(p.origin, p.kinds, choice);
   for (const cb of p.callbacks) cb(choice === 'allow');
   layout();
   push();
@@ -4343,7 +4549,7 @@ function setupIpc() {
     try { await shell.trashItem(lastImportFile); lastImportFile = ''; return true; } catch (_) { return false; }
   });
   handle('zoom:step', (dir) => { zoom(Math.sign(Number(dir)) || 0); });
-  handle('tab:close', (id) => { if (Number.isInteger(id)) closeTab(id); });
+  handle('tab:close', (id) => { if (Number.isInteger(id)) askCloseTab(id); });
   handle('tab:activate', (id) => { if (Number.isInteger(id)) activateTab(id); });
   handle('page:open', (name) => { if (typeof name === 'string') openPage(name); });
 
@@ -4405,9 +4611,10 @@ function setupIpc() {
     closeSearch(false);
     createTab(url, true);
   });
+  handle('auth:answer', (user, pass) => { if (authView) authView.finish(user, pass); });
   handle('nav:back', () => {
     const tab = activeTab();
-    if (tab) tab.view.webContents.navigationHistory.goBack();
+    if (tab && isLive(tab)) goBack(tab.view.webContents);
   });
   handle('nav:forward', () => {
     const tab = activeTab();
@@ -4415,7 +4622,7 @@ function setupIpc() {
   });
   handle('nav:reload', () => {
     const tab = activeTab();
-    if (tab) tab.view.webContents.reload();
+    if (tab && isLive(tab)) reloadPage(tab.view.webContents);
   });
   handle('menu:open', (x, y) => {
     if (typeof x !== 'number' || typeof y !== 'number') return;
@@ -4540,13 +4747,15 @@ function setupIpc() {
     return true;
   });
 
-  handle('downloads:get', () => downloads.data);
+  handle('downloads:get', () => allDownloads());
+  handle('download:control', (id, what) => { if (typeof id === 'string' && ['pause', 'resume', 'cancel', 'retry'].includes(what)) controlDownload(id, what); });
   handle('download:open', (id) => openDownload(id));
   handle('download:show', (id) => {
     const d = findDownload(id);
     if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path);
   });
   handle('download:remove', (id) => {
+    privateDownloads = privateDownloads.filter((d) => d.id !== id || downloadItems.has(id));
     const i = downloads.data.findIndex((d) => d.id === id && d.state !== 'progressing');
     if (i >= 0) {
       downloads.data.splice(i, 1);
@@ -4555,6 +4764,7 @@ function setupIpc() {
     }
   });
   handle('downloads:clear', () => {
+    privateDownloads = privateDownloads.filter((d) => downloadItems.has(d.id));
     downloads.data = downloads.data.filter((d) => d.state === 'progressing');
     downloads.save();
     push();
@@ -4626,7 +4836,7 @@ function buildMenu() {
       },
     });
   }
-  const reload = () => { const t = activeTab(); if (t) t.view.webContents.reload(); };
+  const reload = () => { const t = activeTab(); if (t && isLive(t)) reloadPage(t.view.webContents); };
 
   const template = [
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
@@ -4634,7 +4844,7 @@ function buildMenu() {
       label: 'File',
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => createTab() },
-        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => closeTab(activeId) },
+        { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => askCloseTab(activeId) },
         { label: 'New Private Tab', accelerator: 'CmdOrCtrl+Shift+N', click: () => createTab(NEWTAB_URL, true, { private: true }) },
         { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => reopenClosedTab() },
         { label: 'Find on Page', accelerator: 'CmdOrCtrl+F', click: () => openFind() },
@@ -4660,7 +4870,7 @@ function buildMenu() {
       submenu: [
         { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: reload },
         { label: 'Reload (F5)', accelerator: 'F5', visible: false, click: reload },
-        { label: 'Back', accelerator: 'Alt+Left', click: () => { const t = activeTab(); if (t) t.view.webContents.navigationHistory.goBack(); } },
+        { label: 'Back', accelerator: 'Alt+Left', click: () => { const t = activeTab(); if (t && isLive(t)) goBack(t.view.webContents); } },
         { label: 'Forward', accelerator: 'Alt+Right', click: () => { const t = activeTab(); if (t) t.view.webContents.navigationHistory.goForward(); } },
         { type: 'separator' },
         { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: () => zoom(1) },
@@ -4702,6 +4912,7 @@ function hardenSession(ses = session.defaultSession) {
   ses.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (allowed.has(permission)) { callback(true); return; }
     if (permission === 'clipboard-read' && shotNote(wc)) { callback(true); return; }
+    if (permission === 'openExternal') { callback(false); openInApp(wc, details && details.externalURL); return; }
     const tab = tabOf(wc);
     const origin = tab && secureOrigin(wc.getURL());
     // Screen sharing arrives as 'media' with no camera or microphone listed
@@ -4710,7 +4921,7 @@ function hardenSession(ses = session.defaultSession) {
     if (permission === 'display-capture' || noDevices) { callback(!!origin); return; }
     const kinds = perms.kindsFor(permission, details);
     if (!tab || !origin || !kinds) { callback(false); return; }
-    const decision = sitePerms.decide(origin, kinds);
+    const decision = siteDecision(tab, origin, kinds);
     if (decision !== 'ask') { callback(decision === 'allow'); return; }
     askPermission(tab, origin, kinds, callback);
   });
@@ -4719,7 +4930,7 @@ function hardenSession(ses = session.defaultSession) {
     if (permission === 'clipboard-read' && shotNote(wc)) return true;
     const kind = perms.kindForCheck(permission, details);
     const origin = secureOrigin(requestingOrigin);
-    return !!(kind && origin && sitePerms.get(origin, kind) === 'allow');
+    return !!(kind && origin && permsOf(wc && tabOf(wc)).get(origin, kind) === 'allow');
   });
   ses.setDisplayMediaRequestHandler((request, callback) => { askScreenShare(request, callback); });
 
@@ -4803,7 +5014,10 @@ function initUpdates() {
   try {
     const { autoUpdater } = require('electron-updater');
     autoUpdater.on('error', () => {});
-    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+    const check = () => autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+    check();
+    // Many people leave Yard open for days: look again every four hours.
+    setInterval(check, 4 * 3600 * 1000);
   } catch (_) { /* updates are best-effort */ }
 }
 
@@ -4902,7 +5116,13 @@ function createWindow(opts = {}) {
   // Windows is shutting down or signing out: save sign-ins straight away.
   win.on('query-session-end', () => { saveSessionCookies(); });
   win.on('session-end', () => { saveSessionCookies(); });
-  win.on('close', () => {
+  win.on('close', (e) => {
+    if (downloadItems.size && !cookiesSavedForQuit) {
+      const n = downloadItems.size;
+      const r = dialog.showMessageBoxSync(win, { type: 'question', buttons: ['Keep downloading', 'Close Yard'], defaultId: 0, cancelId: 0,
+        message: n === 1 ? 'A file is still downloading' : `${n} files are still downloading`, detail: 'Closing Yard now will stop it.'.replace('it.', n === 1 ? 'it.' : 'them.') });
+      if (r === 0) { e.preventDefault(); return; }
+    }
     clearTimeout(sessionTimer); saveSession(); sessionLocked = true;
     if (windowStore) {
       const maximized = win.isMaximized() || win.isFullScreen();
@@ -5050,7 +5270,37 @@ app.on('before-quit', (event) => {
 });
 
 app.on('before-quit', () => {
-  for (const store of [bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, workStore, privateLockStore, splitPairsStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
+  for (const store of [recallStore, shortcutStore, windowStore, newsStore, bookmarks, history, downloads, settingsStore, zoomStore, sessionStore, addressStore, favStore, workStore, privateLockStore, splitPairsStore, vault && vault.store, sitePerms && sitePerms.store, aiStore]) if (store) store.flush();
+});
+
+// Routers, cameras and some work sites ask for a name and password before
+// sending the page. Yard shows its own box, with the site's address on it.
+let authView = null; // { window, callback }
+app.on('login', (event, wc, details, authInfo, callback) => {
+  event.preventDefault();
+  if (authView || !win) { callback(); return; }
+  const w = new BrowserWindow({
+    parent: win, modal: true, useContentSize: true, width: 420, height: 400, resizable: false, minimizable: false, maximizable: false, show: false,
+    autoHideMenuBar: true, title: 'Sign in', backgroundColor: nativeTheme.shouldUseDarkColors ? '#0B0E16' : '#F4F1EA',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+  });
+  w.setMenuBarVisibility(false);
+  let answered = false;
+  const finish = (user, pass) => {
+    if (answered) return;
+    answered = true;
+    authView = null;
+    if (typeof user === 'string') callback(user, String(pass || '')); else callback();
+    if (!w.isDestroyed()) w.close();
+  };
+  authView = { finish };
+  w.once('ready-to-show', () => w.show());
+  w.on('closed', () => finish());
+  const page = new URL(UI_BASE + 'auth.html');
+  page.searchParams.set('host', `${authInfo.host}${[80, 443].includes(authInfo.port) ? '' : `:${authInfo.port}`}`);
+  page.searchParams.set('proxy', authInfo.isProxy ? '1' : '');
+  page.searchParams.set('secure', /^https:/i.test(details.url || '') ? '1' : '');
+  w.loadURL(page.href).catch(() => finish());
 });
 
 app.on('window-all-closed', () => app.quit());

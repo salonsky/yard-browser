@@ -29,6 +29,10 @@ class Tab(val id: Long, val private: Boolean, val session: GeckoSession) {
     /** Ask Yard: the question and the AI site it went to. The address bar shows the question while the tab stays there. */
     var askedHost: String? = null
     var askedText: String? = null
+    /** A page has opened here (false for a tab opened only to fetch a file). */
+    var opened = false
+    /** When the page last stopped working, to avoid reloading it over and over. */
+    var crashedAt = 0L
 }
 
 /**

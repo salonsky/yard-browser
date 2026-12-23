@@ -245,7 +245,7 @@ function render() {
   $('zoom').hidden = !state.url;
   $('zoom-pct').textContent = `${state.zoom || 100}%`;
   $('zoom').classList.toggle('changed', (state.zoom || 100) !== 100);
-  if (document.activeElement !== address) address.value = state.url || '';
+  if (document.activeElement !== address) address.value = state.url || state.failedUrl || '';
   const sec = $('sec');
   const editing = document.activeElement === address;
   sec.hidden = editing || !state.security;
@@ -314,7 +314,11 @@ function renderSiteBar() {
     $('site-dismiss').hidden = true;
   } else if (perm) {
     b.textContent = perm.host;
-    text.append(b, ` wants to use your ${perm.text}.`);
+    if (perm.kinds.length === 1 && perm.kinds[0] === 'popups') text.append('Yard blocked a pop-up from ', b, '.');
+    else if (perm.kinds.length === 1 && perm.kinds[0] === 'location') text.append(b, ' wants to know your location.');
+    else if (perm.kinds.length === 1 && perm.kinds[0] === 'notifications') text.append(b, ' wants to send you notifications.');
+    else if (perm.kinds.length === 1 && perm.kinds[0] === 'clipboard') text.append(b, ' wants to paste what you last copied.');
+    else text.append(b, ` wants to use your ${perm.text}.`);
     select.hidden = true;
     $('site-allow').textContent = 'Allow';
     $('site-block').textContent = 'Block';
@@ -548,14 +552,14 @@ address.addEventListener('keydown', (e) => {
     openPick(pick, e.shiftKey ? 'ask' : e.altKey ? 'tab' : '');
   } else if (e.key === 'Escape') {
     if (sug.peek) { sug.peek = ''; window.yard.peek(''); return; }
-    if (sug.shown) { hideSug(); address.value = sug.typed; } else { address.value = state.url || ''; address.blur(); }
+    if (sug.shown) { hideSug(); address.value = sug.typed; } else { address.value = state.url || state.failedUrl || ''; address.blur(); }
   }
 });
 address.addEventListener('blur', () => {
   setTimeout(() => {
     if (document.activeElement === address) return;
     hideSug();
-    address.value = state.url || '';
+    address.value = state.url || state.failedUrl || '';
     render();
   }, 180);
 });

@@ -145,7 +145,8 @@ details p { margin: 12px 0 0; color: var(--titanium); font-size: 15.5px; }
 .maker .hint { color: var(--titanium, #a9a39a); font-size: 13px; font-weight: 400; }
 .maker .sub-opts { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0 26px; }
 .maker [hidden] { display: none !important; }
-.maker .link-row { display: grid; grid-template-columns: 1fr 1.6fr auto; gap: 8px; }
+.maker .link-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto; gap: 8px; }
+.maker input, .maker textarea { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .maker .link-row .x { width: 38px; border-radius: 10px; border: 1px solid var(--line-strong); background: transparent; color: var(--ivory); cursor: pointer; }
 .maker .btn-gold { align-self: flex-start; border: 0; cursor: pointer; margin-top: 10px; }
 .maker .btn-ghost { align-self: flex-start; background: transparent; border: 1px solid var(--line-strong); color: var(--ivory); cursor: pointer; }

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'">
+  <title>Sign in</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="pages.css">
+  <link rel="stylesheet" href="auth.css">
+</head>
+<body>
+  <form id="form">
+    <h1>Sign in to this site</h1>
+    <p class="host" id="host"></p>
+    <p class="fine" id="note"></p>
+    <label for="user">Username</label>
+    <input id="user" autocomplete="off" spellcheck="false" autofocus>
+    <label for="pass">Password</label>
+    <input id="pass" type="password" autocomplete="off">
+    <div class="row"><button type="submit" class="btn primary">Sign in</button><button type="button" class="btn" id="cancel">Cancel</button></div>
+  </form>
+  <script src="theme.js"></script>
+  <script src="auth.js"></script>
+</body>
+</html>

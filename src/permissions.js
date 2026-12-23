@@ -3,13 +3,15 @@
 // Per-site decisions for camera, microphone, location and notifications.
 // Stored as { "https://meet.google.com": { camera: "allow", ... } }.
 
-const KINDS = ['camera', 'microphone', 'location', 'notifications'];
+const KINDS = ['camera', 'microphone', 'location', 'notifications', 'clipboard', 'popups'];
 
 const LABELS = {
   camera: 'camera',
   microphone: 'microphone',
   location: 'location',
   notifications: 'notifications',
+  clipboard: 'copied text and pictures',
+  popups: 'pop-ups',
 };
 
 // Which kinds a Chromium permission request is about; null = not one we prompt for.
@@ -23,6 +25,7 @@ function kindsFor(permission, details = {}) {
   }
   if (permission === 'geolocation') return ['location'];
   if (permission === 'notifications') return ['notifications'];
+  if (permission === 'clipboard-read') return ['clipboard'];
   return null;
 }
 
@@ -35,6 +38,7 @@ function kindForCheck(permission, details = {}) {
   }
   if (permission === 'geolocation') return 'location';
   if (permission === 'notifications') return 'notifications';
+  if (permission === 'clipboard-read') return 'clipboard';
   return null;
 }
 

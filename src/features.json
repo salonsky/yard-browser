@@ -1,8 +1,21 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.29.2",
+  "version": "0.30.0",
   "updated": "2026-12-16",
   "whatsNew": [
+    { "version": "0.30.0", "date": "2026-12-23", "items": [
+      "Pop-ups you didn't ask for are blocked. Yard tells you, and you can allow a site.",
+      "Clear messages, with Try again, when a site can't be opened or you're offline.",
+      "Email, phone, WhatsApp and Zoom links open in their own apps.",
+      "Downloads can be paused, cancelled and tried again.",
+      "Right-click a picture to save or copy it, right-click text to search for it, and fix spelling mistakes.",
+      "Yard asks before leaving a page with unsaved work, and helps when a page stops responding.",
+      "Sign in to routers, cameras and work sites that ask for a name and password.",
+      "Private tabs no longer leave site choices or a downloads list behind.",
+      "Bookmarks and passwords are safer in a power cut, and Yard checks for updates while it's open.",
+      "Save and copy in the screenshot editor is now immediate.",
+      "Newest browser engine, with its security fixes."
+    ] },
     { "version": "0.29.2", "date": "2026-12-21", "items": [
       "Whole page screenshots now include pictures that load as you scroll, and work on zoomed pages and sites that scroll inside a box.",
       "Much longer pages fit in one picture.",
@@ -145,6 +158,7 @@
       "id": "safety", "title": "Safety and privacy",
       "items": [
         { "name": "No account, no tracking", "what": "There's nothing to sign in to, and Yard sends nothing about your browsing to us.", "how": "Always.", "on": ["computer", "android"] },
+        { "name": "Pop-ups blocked", "what": "Pop-ups and tabs a site opens by itself are stopped. The ones you click for, like a sign-in window, still work.", "how": "On by default. When Yard blocks one, press Allow if you want that site's pop-ups. Change your mind in Settings.", "on": ["computer", "android"], "since": "0.30.0" },
         { "name": "Ads and trackers blocked", "what": "Pages load faster and follow you around less.", "how": "On by default.", "on": ["computer", "android"] },
         { "name": "Dangerous site warnings", "what": "Known scam, phishing and malware sites are stopped before they open.", "how": "On by default.", "on": ["computer", "android"] },
         { "name": "Secure connections only", "what": "Sites always open encrypted, and Yard warns you if one can't.", "how": "Settings › HTTPS-only mode (Secure connections only on Android).", "on": ["computer", "android"] },
