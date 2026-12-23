@@ -23,7 +23,7 @@ concurrency: engine
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 240
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -60,6 +60,30 @@ jobs:
           git push origin HEAD:main
           # A push from here doesn't start other workflows, so start the build.
           gh workflow run build.yml --ref main
+
+      # GitHub is sometimes short of Mac machines: try the build again, twice at most.
+      - name: Wait until it is really out
+        if: steps.look.outputs.update != ''
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          SHA=$(git rev-parse HEAD)
+          ID=""
+          for i in $(seq 1 30); do
+            sleep 10
+            ID=$(gh run list --workflow build.yml --commit "$SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [ -n "$ID" ] && break
+          done
+          [ -n "$ID" ] || { echo "The build did not start"; exit 1; }
+          for try in 1 2 3; do
+            gh run watch "$ID" --interval 30 >/dev/null || true
+            gh release view "v$VERSION" >/dev/null 2>&1 && { echo "Yard $VERSION is out."; exit 0; }
+            [ "$try" = 3 ] && break
+            echo "Build $try did not finish; trying again."
+            sleep 300
+            gh run rerun "$ID" --failed || true
+            sleep 30
+          done
+          echo "Yard $VERSION did not go out"; exit 1
 
       - name: Say if it didn't work
         if: failure()
