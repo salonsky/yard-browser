@@ -964,8 +964,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     /** Back at the top of the page: full bars again. */
     private fun pageScrolled(y: Int) {
+        // Only when coming back up: at the start of a scroll, a slow phone reports
+        // "still at the top" just after the bars have made room.
+        val cameBack = lastScrollY > 8 && y <= 8
         lastScrollY = y
-        if (y <= 8) setBarsSmall(false)
+        if (cameBack) setBarsSmall(false)
     }
 
     /** Finger moving up the page (reading on): make room. Moving down: bring the bars back. */
