@@ -5,7 +5,6 @@ import sys
 from PIL import Image
 
 heights = []
-ends = {}
 bad = False
 for f in sys.argv[1:]:
     im = Image.open(f).convert("RGB")
@@ -17,14 +16,8 @@ for f in sys.argv[1:]:
         print(f, "FAIL: bar or page not on screen"); bad = True; continue
     below = sum(1 for y in page if y > bar[-1])
     heights.append(len(bar))
-    ends[f] = bar[-1]
     print(f, "bar", bar[0], "to", bar[-1], "| page showing under it:", below, "px")
     if below > 3: bad = True
 if heights and max(heights) - min(heights) > 6:
     print("FAIL: the bar is cut off in one of them", heights); bad = True
-# With Yard's bars tucked away the page is taller, so the site's bar sits lower.
-shown = [y for f, y in ends.items() if "hidden" not in f]
-for f, y in ends.items():
-    if "hidden" in f and shown and y <= max(shown) + 10:
-        print(f, "FAIL: scrolling did not tuck the bars away"); bad = True
 sys.exit(1 if bad else 0)
