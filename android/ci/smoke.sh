@@ -115,6 +115,29 @@ back
 adb shell am start -W -n $ACT
 sleep 4
 
+# A site's own bottom bar (YouTube, Instagram, shops) stays at the bottom of the
+# page, with Yard's address bar showing, hidden, and after following a link.
+(cd "$(dirname "$0")/www" && python3 -m http.server 8099 >/dev/null 2>&1 &)
+adb reverse tcp:8099 tcp:8099
+adb shell am start -W -a android.intent.action.VIEW -d http://localhost:8099/ $PKG
+sleep 8
+shot 12d-bottom-bar-shown
+adb shell input swipe 540 1700 540 700 500
+sleep 3
+shot 12e-bottom-bar-hidden
+adb shell input tap 540 1000
+sleep 5
+shot 12f-bottom-bar-next-page
+adb shell input swipe 540 1700 540 700 500
+sleep 3
+shot 12g-bottom-bar-next-hidden
+adb shell input swipe 540 900 540 1500 400
+sleep 3
+shot 12h-bottom-bar-back
+back
+adb shell am start -W -n $ACT
+sleep 4
+
 # A site that doesn't exist shows Yard's own message.
 adb shell am start -W -a android.intent.action.VIEW -d https://no-such-site.yardbrowser.invalid/ $PKG
 sleep 12
@@ -186,3 +209,5 @@ echo "--- screenshot ---"; cat shots/screenshot-files.txt
 # A crash or a missing screenshot fails the build.
 if grep -A3 "FATAL EXCEPTION" /tmp/logcat.txt | grep -q "Process: $PKG"; then echo "Yard crashed"; exit 1; fi
 grep -q "Yard screenshot" shots/screenshot-files.txt || { echo "Menu > Screenshot saved nothing"; exit 1; }
+python3 -c "import PIL" 2>/dev/null || pip install -q --break-system-packages pillow
+python3 "$(dirname "$0")/bottom-bar.py" shots/12d-*.png shots/12e-*.png shots/12f-*.png shots/12g-*.png shots/12h-*.png || { echo "A site's bottom bar is in the wrong place"; exit 1; }

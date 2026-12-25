@@ -324,7 +324,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             gravity = Gravity.CENTER_HORIZONTAL; layoutParams = lp(MATCH, WRAP).apply { topMargin = dp(3) }
             barLabels += this
         }).apply {
+            // The same size as the other buttons, so it stays level with them when the labels go.
             gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(0, dp(4), 0, dp(2))
             background = ripple(this@MainActivity, pal, null, dp(16).toFloat())
             contentDescription = "Tabs"
             setOnClickListener { showTabs() }
@@ -422,8 +425,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         topBar.translationY = t
         gecko.translationY = room
         progress.translationY = room
-        // The page is as tall as the whole card; the part pushed below the card is clipped.
-        gecko.setVerticalClipping(-room.toInt())
+        // Where a site's own bottom bar goes. The engine counts the way the address bar has
+        // moved: 0 = fully shown, minus its whole height = fully hidden. (The other way round,
+        // YouTube's bar floats in the middle of the page.)
+        gecko.setVerticalClipping(if (fullScreen) 0 else t.toInt())
         if (pullChip.visibility != View.VISIBLE) pullChip.translationY = room
     }
 
@@ -1002,6 +1007,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         yMark.layoutParams = (yMark.layoutParams as LinearLayout.LayoutParams).apply { width = m; height = m }
         val pad = m / 6
         yMark.setPadding(pad, pad, pad, pad)
+        bottomBar.gravity = if (small) Gravity.CENTER_VERTICAL else Gravity.BOTTOM // the smaller Y stays level too
         bottomBar.setPadding(dp(8), dp(if (small) 3 else 6), dp(8), dp(if (small) 2 else 4))
     }
 
