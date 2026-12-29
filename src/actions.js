@@ -92,6 +92,7 @@ function match(text, ctx = {}) {
     { const sm = shotMode(q); if (sm) add(`shot:${sm}`, sm === 'full' ? 'Screenshot the whole page' : sm === 'area' ? 'Screenshot part of the page' : 'Take a screenshot', sm === 'visible' ? 'Saves it to Pictures › Screenshots and copies it · Ctrl+Shift+X' : 'Then mark it up, Save and copy'); }
     if (/^(think( it)? through|check this( page| article)?|is this (true|real|fake)\??|fact ?check( this)?)$/.test(q)) add('think', 'Think it through', 'Four questions to ask about this page');
     if (/^(install|pin|add)( this)?( (site|page|website))? as (an )?app$|^make (this|it) an app$/.test(q)) add('install-app', 'Install this site as an app', `${hostOf(ctx.page.url)} in its own window, with its own icon`);
+    if (/^(keep|make) (this |the )?(site|website|page) light$|^(this )?(site|website) (is )?too dark$/.test(q)) add('keep-light', 'Keep this site light', `Show ${hostOf(ctx.page.url)} in its own colours, or make it dark again`);
     if (/^(reset|fix|clear) (this )?(site|website)( data)?$|^sign out of this site$/.test(q)) add('reset-site', 'Reset this site', `Sign out of ${hostOf(ctx.page.url)} and clear what it saved`);
     m = q.match(/^find (.+?) on (this |the )?page$/);
     if (m) add(`find:${m[1].slice(0, 100)}`, `Find “${m[1]}” on this page`, '');

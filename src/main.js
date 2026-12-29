@@ -15,6 +15,7 @@ const school = require('./school');
 const think = require('./think');
 const shot = require('./shot');
 const neterrors = require('./neterrors');
+const darkpics = require('./darkpics');
 const googleSignin = require('./googleSignin');
 const { resolveInput, searchUrl, looksLikeAddress, SEARCH_ENGINES } = require('./address');
 const countries = require('./countries');
@@ -1329,9 +1330,50 @@ function wirePopup(child, tab) {
 // switch Yard to light and sites go back to normal.
 const wantDarkSites = () => !!getSettings().darkWebsites && nativeTheme.shouldUseDarkColors;
 
+// Sites the person chose to keep in their own colours (from a private tab: until Yard closes).
+const lightForNow = new Set();
+const keepsLight = (url) => {
+  const site = isWeb(url) ? siteOf(hostOf(url)) : '';
+  return !!site && (lightForNow.has(site) || (settingsStore.data.lightSites || []).includes(site));
+};
+
+function toggleKeepLight() {
+  const tab = activeTab();
+  if (!tab || !isLive(tab)) return;
+  const url = tab.view.webContents.getURL();
+  const site = isWeb(url) ? siteOf(hostOf(url)) : '';
+  if (!site) return;
+  const saved = settingsStore.data.lightSites || [];
+  if (keepsLight(url)) {
+    lightForNow.delete(site);
+    if (saved.includes(site)) { settingsStore.data.lightSites = saved.filter((x) => x !== site); settingsStore.save(); }
+  } else if (tab.private) lightForNow.add(site);
+  else { settingsStore.data.lightSites = [...saved, site].slice(-300); settingsStore.save(); }
+  applyDarkSitesAll();
+}
+
+// Product photos under a tint, see src/darkpics.js.
+const darkPics = new WeakMap(); // page -> the key of the style put in it
+function fixDarkPictures(wc) {
+  if (wc.isDestroyed() || !isWeb(wc.getURL()) || !wantDarkSites() || keepsLight(wc.getURL())) return;
+  if (!darkPics.has(wc)) {
+    darkPics.set(wc, null);
+    wc.insertCSS(darkpics.CSS).then((key) => { if (darkPics.has(wc)) darkPics.set(wc, key); }).catch(() => {});
+  }
+  wc.executeJavaScriptInIsolatedWorld(1997, [{ code: darkpics.SCRIPT }]).catch(() => {});
+}
+
+const darkWired = new WeakSet();
 function applyDarkSites(wc) {
   if (!wc || wc.isDestroyed()) return;
-  const on = wantDarkSites();
+  const on = wantDarkSites() && !keepsLight(wc.getURL());
+  if (!darkWired.has(wc)) {
+    darkWired.add(wc);
+    wc.on('did-navigate', () => { darkPics.delete(wc); applyDarkSites(wc); });
+    wc.on('dom-ready', () => fixDarkPictures(wc));
+  }
+  if (on) { if (!wc.isLoadingMainFrame()) fixDarkPictures(wc); }
+  else if (darkPics.get(wc)) { wc.removeInsertedCSS(darkPics.get(wc)).catch(() => {}); darkPics.delete(wc); }
   const dbg = wc.debugger;
   try {
     if (!dbg.isAttached()) {
@@ -3121,6 +3163,7 @@ function runAction(action) {
     case 'page': if (actions.PAGES.some((p) => p.id === arg)) openPage(arg); break;
     case 'theme': if (arg === 'dark' || arg === 'light') setSetting('theme', arg); break;
     case 'reset-site': resetSite(); break;
+    case 'keep-light': toggleKeepLight(); break;
     case 'think': toggleThink(true); break;
     case 'shot': setTimeout(() => (arg === 'visible' ? quickShot() : openScreenshot(arg)), 120); break;
     case 'install-app': installSiteApp(); break;
@@ -4801,12 +4844,15 @@ function sendToUi(channel) {
 }
 
 function mainMenuItems() {
+  const now = activeTab();
+  const here = now && isLive(now) && isWeb(now.view.webContents.getURL()) ? now.view.webContents.getURL() : '';
   return [
     { label: 'New tab', accelerator: 'CmdOrCtrl+T', click: () => createTab() },
     { label: 'New private tab', accelerator: 'CmdOrCtrl+Shift+N', click: () => createTab(NEWTAB_URL, true, { private: true }) },
     { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', enabled: closedTabs.length > 0, click: () => reopenClosedTab() },
     { type: 'separator' },
     { label: 'Side by Side', submenu: sideBySideMenu() },
+    ...(wantDarkSites() && here ? [{ label: 'Keep this site light', type: 'checkbox', checked: keepsLight(here), click: () => toggleKeepLight() }] : []),
     { label: 'Reset this site…', click: () => resetSite() },
     { label: 'Install this site as an app…', click: () => installSiteApp() },
     { label: 'Copy link', click: () => { if (copyLink() && win) win.webContents.send('link:copied'); } },

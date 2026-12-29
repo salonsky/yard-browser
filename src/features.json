@@ -1,8 +1,12 @@
 {
   "note": "Everything Yard can do. The app's \"What Yard can do\" page and yardbrowser.com/features are both made from this file. Update it with every release: version must match package.json (a test checks), then run node tools/make-features.js.",
-  "version": "0.31.0",
+  "version": "0.31.1",
   "updated": "2026-12-29",
   "whatsNew": [
+    { "version": "0.31.1", "date": "2026-12-29", "items": [
+      "Product pictures in online shops are no longer dimmed when Yard makes a website dark.",
+      "Keep this site light: show any one site in its own colours, from the menu."
+    ] },
     { "version": "0.31.0", "date": "2026-12-29", "items": [
       "Delete a downloaded file from your computer or phone, right from Yard's Downloads. On the computer it goes to the Recycle Bin.",
       "Downloads shows when a file has been moved or deleted.",
@@ -154,7 +158,7 @@
         { "name": "Find on page", "what": "Find words on the page you're reading.", "how": "Menu › Find, or Ctrl+F.", "on": ["computer", "android"] },
         { "name": "Desktop site and Add to Home screen", "what": "See a site's full computer version, or put a site on your phone's home screen.", "how": "Menu on a page.", "on": ["android"] },
         { "name": "Extensions", "what": "Add extensions from the Chrome Web Store. Yard warns you about ones that only work in Google Chrome.", "how": "The Extensions button in the sidebar.", "on": ["computer"] },
-        { "name": "Dark or light", "what": "Yard follows your device, or stays dark or light. On the computer, websites can be made dark too.", "how": "Settings › Theme (Appearance on Android).", "on": ["computer", "android"] },
+        { "name": "Dark or light", "what": "Yard follows your device, or stays dark or light. On the computer, websites can be made dark too.", "how": "Settings › Theme (Appearance on Android). If one site looks wrong in the dark, Menu › Keep this site light.", "on": ["computer", "android"] },
         { "name": "Make Yard fit", "what": "A smaller sidebar, a smaller or larger Yard, and page size per site.", "how": "Settings, or the − and + buttons in the address bar.", "on": ["computer"] },
         { "name": "Your default browser", "what": "Links from other apps open in Yard.", "how": "Settings › Make Yard your default browser.", "on": ["android"] }
       ]
