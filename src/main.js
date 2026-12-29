@@ -950,6 +950,33 @@ function controlDownload(id, what) {
   }
   push();
 }
+// Is the downloaded file still there? If the same name was used again since, the
+// file belongs to the newer download, not this one.
+function hasFile(d) {
+  if (!d || d.state !== 'completed' || !d.path) return false;
+  const newest = allDownloads().find((x) => x.path === d.path && x.state !== 'cancelled');
+  return (!newest || newest.id === d.id) && fs.existsSync(d.path);
+}
+
+function forgetDownload(id) {
+  privateDownloads = privateDownloads.filter((d) => d.id !== id || downloadItems.has(id));
+  const i = downloads.data.findIndex((d) => d.id === id && d.state !== 'progressing');
+  if (i >= 0) {
+    downloads.data.splice(i, 1);
+    downloads.save();
+  }
+  push();
+}
+
+// Moves the file to the Recycle Bin (never deleted for good) and takes it off the list.
+async function deleteDownload(id) {
+  const d = findDownload(id);
+  if (!d || !hasFile(d)) return 'missing';
+  try { await shell.trashItem(path.normalize(d.path)); } catch (_) { return 'failed'; }
+  forgetDownload(id);
+  return 'deleted';
+}
+
 function openDownload(id) {
   const d = findDownload(id);
   if (!d || d.state !== 'completed' || !fs.existsSync(d.path)) return false;
@@ -4747,22 +4774,15 @@ function setupIpc() {
     return true;
   });
 
-  handle('downloads:get', () => allDownloads());
+  handle('downloads:get', () => allDownloads().map((d) => ({ ...d, exists: hasFile(d) })));
+  handle('download:delete', (id) => deleteDownload(id));
   handle('download:control', (id, what) => { if (typeof id === 'string' && ['pause', 'resume', 'cancel', 'retry'].includes(what)) controlDownload(id, what); });
   handle('download:open', (id) => openDownload(id));
   handle('download:show', (id) => {
     const d = findDownload(id);
     if (d && fs.existsSync(d.path)) shell.showItemInFolder(d.path);
   });
-  handle('download:remove', (id) => {
-    privateDownloads = privateDownloads.filter((d) => d.id !== id || downloadItems.has(id));
-    const i = downloads.data.findIndex((d) => d.id === id && d.state !== 'progressing');
-    if (i >= 0) {
-      downloads.data.splice(i, 1);
-      downloads.save();
-      push();
-    }
-  });
+  handle('download:remove', (id) => forgetDownload(id));
   handle('downloads:clear', () => {
     privateDownloads = privateDownloads.filter((d) => downloadItems.has(d.id));
     downloads.data = downloads.data.filter((d) => d.state === 'progressing');

@@ -138,6 +138,27 @@ back
 adb shell am start -W -n $ACT
 sleep 4
 
+# A downloaded file can be deleted from the phone in Yard.
+adb shell am start -W -a android.intent.action.VIEW -d http://localhost:8099/yard-test.bin $PKG
+sleep 8
+adb shell ls /sdcard/Download > shots/download-before.txt 2>&1
+adb shell am start -W -n $ACT
+sleep 3
+tap "Menu"
+sleep 3
+tap "Downloads" || { adb shell input swipe 540 2000 540 1200 300; sleep 2; tap "Downloads"; }
+sleep 3
+shot 12i-downloads
+tap "Remove"
+sleep 2
+shot 12j-delete-download
+tap "Delete file"
+sleep 3
+adb shell ls /sdcard/Download > shots/download-after.txt 2>&1
+back
+adb shell am start -W -n $ACT
+sleep 4
+
 # A site that doesn't exist shows Yard's own message.
 adb shell am start -W -a android.intent.action.VIEW -d https://no-such-site.yardbrowser.invalid/ $PKG
 sleep 12
@@ -211,3 +232,6 @@ if grep -A3 "FATAL EXCEPTION" /tmp/logcat.txt | grep -q "Process: $PKG"; then ec
 grep -q "Yard screenshot" shots/screenshot-files.txt || { echo "Menu > Screenshot saved nothing"; exit 1; }
 python3 -c "import PIL" 2>/dev/null || pip install -q --break-system-packages pillow
 python3 "$(dirname "$0")/bottom-bar.py" shots/12d-*.png shots/12e-*.png shots/12f-*.png shots/12g-*.png shots/12h-*.png || { echo "A site's bottom bar is in the wrong place"; exit 1; }
+echo "--- downloads ---"; cat shots/download-before.txt; echo "(after)"; cat shots/download-after.txt
+grep -q yard-test shots/download-before.txt || { echo "The download was not saved"; exit 1; }
+if grep -q yard-test shots/download-after.txt; then echo "Delete file left the file on the phone"; exit 1; fi

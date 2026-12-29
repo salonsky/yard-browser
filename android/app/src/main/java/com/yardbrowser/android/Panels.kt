@@ -297,7 +297,7 @@ class Panels(private val act: MainActivity) {
         app.downloads.all.forEach { d ->
             val size = if (d.size > 0) android.text.format.Formatter.formatShortFileSize(act, d.size) + " · " else ""
             p.list.addView(item(R.drawable.ic_download, null, d.name, size + ago(d.at), { act.openDownload(d.uri, d.mime) }) {
-                app.downloads.remove(d.uri); act.closePanel(); downloads()
+                removeDownload(d)
             })
         }
         p.list.addView(act.label("Open the Downloads folder", pal, 14f, pal.accent).apply {
@@ -305,6 +305,25 @@ class Panels(private val act: MainActivity) {
             setOnClickListener { runCatching { act.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } }
         }, lp(MATCH, WRAP))
         act.showPanel(p.root)
+    }
+
+    /** Off the list only, or off the phone too: always asks, because a phone has no recycle bin for this. */
+    private fun removeDownload(d: Download) {
+        fun offList() { app.downloads.remove(d.uri); act.closePanel(); downloads() }
+        if (!d.uri.startsWith("content://")) { offList(); return }
+        act.dialog()
+            .setTitle("Remove ${d.name}?")
+            .setMessage("Delete the file from your phone, or only take it off this list?")
+            .setPositiveButton("Delete file") { _, _ ->
+                Io.bg.execute {
+                    // Already gone (deleted in another app) counts as done.
+                    val ok = runCatching { act.contentResolver.delete(android.net.Uri.parse(d.uri), null, null) }.isSuccess
+                    Net.ui { if (ok) { offList(); act.notify("File deleted") } else act.notify("Yard couldn't delete that file. Try your phone's Files app.") }
+                }
+            }
+            .setNeutralButton("Only this list") { _, _ -> offList() }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ---- settings

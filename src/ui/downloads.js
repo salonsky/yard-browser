@@ -2,6 +2,25 @@
 
 const list = document.getElementById('list');
 const empty = document.getElementById('empty');
+const said = document.getElementById('said');
+const BIN = /Mac/i.test(navigator.userAgent) ? 'Trash' : 'Recycle Bin';
+const PC = /Mac/i.test(navigator.userAgent) ? 'Mac' : 'computer';
+
+let sayTimer = null;
+function say(text) {
+  said.textContent = text;
+  said.hidden = false;
+  clearTimeout(sayTimer);
+  sayTimer = setTimeout(() => { said.hidden = true; }, 6000);
+}
+
+async function deleteFile(d) {
+  const r = await window.yard.deleteDownload(d.id);
+  if (r === 'deleted') say(`“${d.name}” was moved to the ${BIN}.`);
+  else if (r === 'missing') say(`“${d.name}” is no longer where it was saved.`);
+  else say(`“${d.name}” couldn’t be deleted. If it’s open in another program, close it and try again.`);
+  refresh();
+}
 
 function size(bytes) {
   if (!bytes || bytes < 0) return '';
@@ -17,6 +36,7 @@ function status(d) {
   if (d.state === 'progressing') {
     return d.total > 0 ? `Downloading ${size(d.received)} of ${size(d.total)}` : `Downloading ${size(d.received)}`;
   }
+  if (d.state === 'completed' && !d.exists) return 'Moved or deleted';
   if (d.state === 'completed') return `${size(d.total || d.received)}  ·  ${new Date(d.time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
   if (d.state === 'cancelled') return 'Cancelled';
   return 'Failed or interrupted';
@@ -58,10 +78,13 @@ function render(items) {
 
     const actions = document.createElement('div');
     actions.className = 'actions';
-    if (d.state === 'completed') {
+    if (d.state === 'completed' && d.exists) {
+      const del = button('Delete', () => { del.disabled = true; deleteFile(d); });
+      del.title = `Deletes the file from this ${PC} (moves it to the ${BIN})`;
       actions.append(
         button('Open', () => window.yard.openDownload(d.id)),
         button('Show in folder', () => window.yard.showDownload(d.id)),
+        del,
       );
     }
     if (d.state === 'progressing') {
@@ -74,7 +97,9 @@ function render(items) {
       actions.append(button('Try again', async () => { await window.yard.controlDownload(d.id, 'retry'); refresh(); }));
     }
     if (d.state !== 'progressing') {
-      actions.append(button('Remove', async () => { await window.yard.removeDownload(d.id); refresh(); }));
+      const off = button('Remove from list', async () => { await window.yard.removeDownload(d.id); refresh(); });
+      if (d.exists) off.title = `Takes it off this list. The file stays on your ${PC}.`;
+      actions.append(off);
     }
 
     li.append(box, actions);
@@ -82,8 +107,15 @@ function render(items) {
   }
 }
 
+// Redrawn only when something changed, so a click is never lost to a redraw.
+let shown = '';
 function refresh() {
-  window.yard.getDownloads().then((items) => render(items || []));
+  window.yard.getDownloads().then((items) => {
+    const now = JSON.stringify(items || []);
+    if (now === shown) return;
+    shown = now;
+    render(items || []);
+  });
 }
 
 document.getElementById('clear').addEventListener('click', async () => {

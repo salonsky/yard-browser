@@ -82,6 +82,7 @@ if (location.protocol === 'file:') {
     getDownloads: () => call('downloads:get'),
     openDownload: (id) => call('download:open', id),
     showDownload: (id) => call('download:show', id),
+    deleteDownload: (id) => call('download:delete', id),
     removeDownload: (id) => call('download:remove', id),
     clearDownloads: () => call('downloads:clear'),
     controlDownload: (id, what) => call('download:control', id, what),

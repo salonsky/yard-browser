@@ -159,6 +159,12 @@ async function check(name, fn) {
     await go(`${B}/file`, 500);
     return !!(await until(async () => (await y('getDownloads()')).some((d) => d.name.startsWith('smoke') && d.state === 'completed'))) || await y('getDownloads()');
   });
+  await check('deleting a download removes the file', async () => {
+    const d = (await y('getDownloads()'))[0];
+    if (!d.exists || !fs.existsSync(d.path)) return 'file was not there';
+    const r = await y(`deleteDownload(${JSON.stringify(d.id)})`);
+    return (r === 'deleted' && !fs.existsSync(d.path) && !(await y('getDownloads()')).length) || r;
+  });
   await check('a site that is down gets a message', async () => {
     await go('http://127.0.0.1:8/', 500); // nothing answers there
     const t = await find('insecure.html');
