@@ -27,6 +27,8 @@ tap() {
 }
 
 adb shell cmd uimode night no
+# The emulator's own apps sometimes stop responding; don't let their messages cover Yard.
+adb shell settings put global hide_error_dialogs 1
 adb install -r out/Yard-Android-test-x86_64.apk
 # A fresh emulator's launcher sometimes says it isn't responding; let it settle.
 sleep 20
